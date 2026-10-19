@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Top Publishers Scientific Deep-Search Hub - LabCalc Pro</title>
+    <style>
+        :root {
+            --bg-midnight: #0F172A;
+            --bg-card: #1E293B;
+            --cyan-primary: #06B6D4;
+            --text-primary: #F8FAFC;
+            --text-secondary: #94A3B8;
+            --border-color: rgba(51, 65, 85, 0.7);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-midnight);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            min-height: 100vh;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .hub-page-container {
+            width: 100%;
+            max-width: 860px;
+        }
+
+        .page-header {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .page-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(6, 182, 212, 0.15);
+            color: var(--cyan-primary);
+            font-size: 11px;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .page-title {
+            font-size: 24px;
+            font-weight: 800;
+            color: #F8FAFC;
+            letter-spacing: -0.5px;
+        }
+
+        .page-desc {
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-top: 4px;
+            max-width: 540px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="hub-page-container">
+        <header class="page-header">
+            <div class="page-badge">🔬 LabCalc Pro Intelligence</div>
+            <h1 class="page-title">Top Publishers Scientific Deep-Search Hub</h1>
+            <p class="page-desc">Instant targeted scientific query routing across ScienceDirect, ACS, Wiley, Springer Nature, RSC, PubMed, and Google Scholar.</p>
+        </header>
+
+        <!-- Mount Target for the Standalone Hub -->
+        <div id="publisher_search_mount"></div>
+    </div>
+
+    <!-- Script Component -->
+    <script src="PublisherSearchHub.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const hub = new PublisherSearchHub({
+                container: '#publisher_search_mount',
+                onQueryExecuted: (data) => {
+                    console.log('Deep-search launched:', data);
+                }
+            });
+        });
+    </script>
+</body>
+</html>

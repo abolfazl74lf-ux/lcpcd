@@ -1,0 +1,56 @@
+package com.example.data.db
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+object DatabaseProvider {
+    @Volatile
+    private var INSTANCE: AppDatabase? = null
+
+    val MIGRATION_19_20 = object : Migration(19, 20) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            try {
+                db.execSQL("ALTER TABLE papers ADD COLUMN doi TEXT NOT NULL DEFAULT ''")
+            } catch (_: Exception) {}
+            try {
+                db.execSQL("ALTER TABLE papers ADD COLUMN fileSize TEXT NOT NULL DEFAULT ''")
+            } catch (_: Exception) {}
+        }
+    }
+
+    val MIGRATION_20_21 = object : Migration(20, 21) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            try { db.execSQL("ALTER TABLE papers ADD COLUMN abstractText TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
+            try { db.execSQL("ALTER TABLE papers ADD COLUMN keywords TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
+            try { db.execSQL("ALTER TABLE papers ADD COLUMN volume TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
+            try { db.execSQL("ALTER TABLE papers ADD COLUMN issue TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
+            try { db.execSQL("ALTER TABLE papers ADD COLUMN pagesRange TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
+            try { db.execSQL("ALTER TABLE papers ADD COLUMN publisher TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
+        }
+    }
+
+    val MIGRATION_21_22 = object : Migration(21, 22) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            try {
+                db.execSQL("ALTER TABLE lab_notes ADD COLUMN imageUris TEXT NOT NULL DEFAULT '[]'")
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun getDatabase(context: Context): AppDatabase {
+        return INSTANCE ?: synchronized(this) {
+            val instance = Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                "lab_calc_database"
+            )
+            .addMigrations(MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+            .fallbackToDestructiveMigration()
+            .build()
+            INSTANCE = instance
+            instance
+        }
+    }
+}

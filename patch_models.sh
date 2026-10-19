@@ -1,0 +1,1 @@
+perl -0777 -pi -e 's/    OPEN_SAFETY\("Open Chemical Safety Data"\)/    OPEN_SAFETY("Open Chemical Safety Data"),\n    CHEMICAL_SAFETY("Chemical Safety")/g' app/src/main/java/com/example/data/sds/remote/SdsModels.kt

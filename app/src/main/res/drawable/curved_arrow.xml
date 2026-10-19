@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Curved electron flow arrow -->
+    <path
+        android:strokeColor="#7C3AED"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M20,68 C20,32 50,24 76,36 M62,26 L78,36 L68,52" />
+</vector>

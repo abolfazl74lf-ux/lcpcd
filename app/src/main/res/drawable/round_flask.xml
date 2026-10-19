@@ -1,0 +1,34 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Purple Liquid inside bulb -->
+    <path
+        android:fillColor="#A855F7"
+        android:pathData="M24,74 C26,92 41,106 60,106 C79,106 94,92 96,74 C86,70 74,78 60,74 C46,70 34,78 24,74 Z" />
+    <path
+        android:fillColor="#7E22CE"
+        android:pathData="M24,74 C34,78 46,70 60,74 C74,78 86,70 96,74 L96,78 C86,74 74,82 60,78 C46,74 34,82 24,78 Z" />
+    <!-- Glass Flask Body -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M48,16 L48,42 C32,50 22,66 22,84 C22,104.9 39.1,112 60,112 C80.9,112 98,104.9 98,84 C98,66 88,50 72,42 L72,16" />
+    <!-- Flanged rim at top -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M44,16 L76,16" />
+    <!-- Glass highlight reflections -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.75"
+        android:pathData="M32,70 C30,76 30,86 36,94" />
+</vector>

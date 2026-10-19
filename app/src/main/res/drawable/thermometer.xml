@@ -1,0 +1,33 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Outer glass tube & bulb background fill -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M52,14 C52,9.6 55.6,6 60,6 C64.4,6 68,9.6 68,14 L68,82 C74.6,85.5 78,92.5 78,100 C78,109.9 69.9,118 60,118 C50.1,118 42,109.9 42,100 C42,92.5 45.4,85.5 52,82 Z" />
+    <!-- Red Mercury Column and Bottom Bulb -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M58,38 L62,38 L62,88 L58,88 Z" />
+    <path
+        android:fillColor="#DC2626"
+        android:pathData="M60,86 C67.7,86 74,92.3 74,100 C74,107.7 67.7,114 60,114 C52.3,114 46,107.7 46,100 C46,92.3 52.3,86 60,86 Z" />
+    <path
+        android:fillColor="#F87171"
+        android:pathData="M54,94 C54,92 56,90 58,90 C60,90 62,92 62,94 C62,96 60,98 58,98 C56,98 54,96 54,94 Z" />
+    <!-- Measurement Graduation Markings (ticks on tube) -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M52,20 L57,20 M52,28 L59,28 M52,36 L57,36 M52,44 L59,44 M52,52 L57,52 M52,60 L59,60 M52,68 L57,68 M52,76 L59,76" />
+    <!-- Outer Outline -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M52,14 C52,9.6 55.6,6 60,6 C64.4,6 68,9.6 68,14 L68,82 C74.6,85.5 78,92.5 78,100 C78,109.9 69.9,118 60,118 C50.1,118 42,109.9 42,100 C42,92.5 45.4,85.5 52,82 L52,14" />
+</vector>

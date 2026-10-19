@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Smart Lab Tape Calculator - LabCalc Pro</title>
+    <link rel="stylesheet" href="lab_calculator.css">
+</head>
+<body>
+    <div class="app-shell" id="appShell">
+        <!-- ===================================================================
+             1. Top Bar: Title & Action Controls (English)
+             =================================================================== -->
+        <header class="top-bar">
+            <div class="top-bar-brand">
+                <button id="btnBackToDashboard" class="action-btn back-btn" title="Back to Dashboard" aria-label="Back to Dashboard" style="display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #FFFFFF; cursor: pointer; margin-inline-end: 8px;">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="19" y1="12" x2="5" y2="12"></line>
+                        <polyline points="12 19 5 12 12 5"></polyline>
+                    </svg>
+                </button>
+                <div class="brand-icon-badge" title="LabCalc Pro - Smart Lab Tape Calculator">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"></path>
+                        <line x1="8" y1="8" x2="16" y2="8"></line>
+                        <line x1="8" y1="12" x2="16" y2="12"></line>
+                        <line x1="8" y1="16" x2="12" y2="16"></line>
+                    </svg>
+                </div>
+            </div>
+
+            <div class="session-title-wrapper">
+                <input 
+                    type="text" 
+                    id="sessionTitleInput" 
+                    class="session-title-input" 
+                    placeholder="Experiment Title / Calculation Notes..." 
+                    value="Solution Preparation & Lab Stoichiometry"
+                    aria-label="Experiment Title"
+                />
+            </div>
+
+            <div class="top-bar-actions">
+                <button id="btnNewSession" class="action-btn" title="New Session" aria-label="New Session">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12 5v14M5 12h14"></path>
+                    </svg>
+                </button>
+                <button id="btnHistory" class="action-btn" title="Sessions History" aria-label="History">
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <polyline points="12 7 12 12 15 15"></polyline>
+                    </svg>
+                </button>
+                <button id="btnExport" class="action-btn" title="Export Tape (PDF / Markdown / CSV)" aria-label="Export">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                </button>
+                <button id="btnClearAll" class="action-btn danger" title="Clear All Steps" aria-label="Clear All">
+                    <svg viewBox="0 0 24 24">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- ===================================================================
+             2. Central Scrollable Tape Container
+             =================================================================== -->
+        <main class="tape-container" id="calcTapeContainer" role="region" aria-label="Laboratory Calculation Tape">
+            <!-- Dynamic calculation step cards rendered here -->
+        </main>
+
+        <!-- ===================================================================
+             3. Bottom Docked Panel: Active Input & Collapsible Scientific Keypad
+             =================================================================== -->
+        <footer class="bottom-dock" id="bottomDock">
+            <!-- Current Active Target & Live Preview Bar -->
+            <div class="active-input-bar">
+                <div class="active-target-badge" id="activeTargetBadge" title="Active Target Variable">
+                    <span>R1</span>
+                </div>
+
+                <div class="active-formula-container" id="activeFormulaContainer">
+                    <div class="active-formula-input" id="activeFormulaDisplay" dir="ltr"></div>
+                    <span class="blinking-cursor" id="activeBlinkingCursor"></span>
+                </div>
+
+                <div class="live-preview-badge" id="livePreviewBadge" dir="ltr" title="Live Calculation Preview">
+                    <span id="livePreviewVal">—</span>
+                </div>
+
+                <button class="toggle-keypad-btn" id="btnToggleKeypad" title="Toggle Keypad" aria-label="Toggle Keypad">
+                    <svg viewBox="0 0 24 24">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Collapsible Scientific Lab Keypad -->
+            <div class="keypad-wrapper" id="scientificKeypad">
+                <!-- Row 1: Actions, Units, Constants, Clear, Backspace -->
+                <div class="keypad-row">
+                    <button class="key-btn key-fn" data-action="edit-title" title="Edit step title">
+                        <span>Title</span>
+                    </button>
+                    <button class="key-btn key-fn" data-action="pick-unit" title="Select laboratory unit">
+                        <span>Unit</span>
+                    </button>
+                    <button class="key-btn key-fn" data-action="pick-const" title="Scientific constants">
+                        <span>Const</span>
+                    </button>
+                    <button class="key-btn key-clear" data-action="clear-input" title="Clear current input">
+                        <span>C</span>
+                        <span class="key-subtext">Clear</span>
+                    </button>
+                    <button class="key-btn key-op" data-action="backspace" title="Backspace">
+                        <span>⌫</span>
+                    </button>
+                </div>
+
+                <!-- Row 2: Parentheses, Power, Sqrt, Division -->
+                <div class="keypad-row">
+                    <button class="key-btn key-op" data-insert="(">(</button>
+                    <button class="key-btn key-op" data-insert=")">)</button>
+                    <button class="key-btn key-op" data-insert="^" title="Power (^)">^</button>
+                    <button class="key-btn key-op" data-insert="sqrt(" title="Square Root (√)">√</button>
+                    <button class="key-btn key-op" data-insert="/" title="Divide (÷)">÷</button>
+                </div>
+
+                <!-- Row 3: 7, 8, 9, Multiply, Log/Ln -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="7">7</button>
+                    <button class="key-btn" data-insert="8">8</button>
+                    <button class="key-btn" data-insert="9">9</button>
+                    <button class="key-btn key-op" data-insert="*" title="Multiply (×)">×</button>
+                    <button class="key-btn key-fn" data-action="toggle-log" title="Logarithm (base 10 / natural ln)">
+                        <span id="logKeyLabel">log</span>
+                        <span class="key-subtext">ln/log</span>
+                    </button>
+                </div>
+
+                <!-- Row 4: 4, 5, 6, Subtract, Exp / Scientific Notation -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="4">4</button>
+                    <button class="key-btn" data-insert="5">5</button>
+                    <button class="key-btn" data-insert="6">6</button>
+                    <button class="key-btn key-op" data-insert="-" title="Subtract (−)">−</button>
+                    <button class="key-btn key-fn" data-insert="e" title="Scientific Notation (×10^x)">
+                        <span>EE</span>
+                        <span class="key-subtext">Exp</span>
+                    </button>
+                </div>
+
+                <!-- Row 5: 1, 2, 3, Add, Previous Result Reference -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="1">1</button>
+                    <button class="key-btn" data-insert="2">2</button>
+                    <button class="key-btn" data-insert="3">3</button>
+                    <button class="key-btn key-op" data-insert="+" title="Add (+)">+</button>
+                    <button class="key-btn key-fn" data-action="insert-prev" title="Reference previous result (ANS / PREV)">
+                        <span>ANS</span>
+                        <span class="key-subtext" id="prevVarLabel">PREV</span>
+                    </button>
+                </div>
+
+                <!-- Row 6: 0, Decimal point, Sign negate, Equal / Calculate -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="0">0</button>
+                    <button class="key-btn" data-insert=".">.</button>
+                    <button class="key-btn" data-action="negate" title="Toggle sign (±)">±</button>
+                    <button class="key-btn key-equal" data-action="calculate" title="Calculate step (=)">
+                        <span>= Calculate</span>
+                    </button>
+                </div>
+            </div>
+        </footer>
+
+        <!-- ===================================================================
+             4. Modals: Unit Selector Modal (English)
+             =================================================================== -->
+        <div class="modal-backdrop" id="unitModal" aria-hidden="true">
+            <div class="modal-dialog" role="dialog" aria-labelledby="unitModalTitle">
+                <div class="modal-header">
+                    <div class="modal-title" id="unitModalTitle">
+                        <span>Select Laboratory Unit</span>
+                    </div>
+                    <button class="modal-close-btn" data-close-modal="unitModal" aria-label="Close">✕</button>
+                </div>
+                <div class="modal-body">
+                    <div>
+                        <div class="unit-section-title">Concentration & Stoichiometry</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="M">M (mol/L)</button>
+                            <button class="unit-chip" data-unit="mM">mM</button>
+                            <button class="unit-chip" data-unit="μM">μM</button>
+                            <button class="unit-chip" data-unit="N">N (Normality)</button>
+                            <button class="unit-chip" data-unit="ppm">ppm</button>
+                            <button class="unit-chip" data-unit="ppb">ppb</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">Mass & Amount of Substance</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="g/mol">g/mol</button>
+                            <button class="unit-chip" data-unit="g">g (grams)</button>
+                            <button class="unit-chip" data-unit="mg">mg</button>
+                            <button class="unit-chip" data-unit="μg">μg</button>
+                            <button class="unit-chip" data-unit="kg">kg</button>
+                            <button class="unit-chip" data-unit="mol">mol</button>
+                            <button class="unit-chip" data-unit="mmol">mmol</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">Volume</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="mL">mL</button>
+                            <button class="unit-chip" data-unit="L">L (liters)</button>
+                            <button class="unit-chip" data-unit="μL">μL</button>
+                            <button class="unit-chip" data-unit="cm³">cm³</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">Thermodynamics, Pressure & Energy</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="°C">°C</button>
+                            <button class="unit-chip" data-unit="K">K (Kelvin)</button>
+                            <button class="unit-chip" data-unit="atm">atm</button>
+                            <button class="unit-chip" data-unit="bar">bar</button>
+                            <button class="unit-chip" data-unit="kPa">kPa</button>
+                            <button class="unit-chip" data-unit="Pa">Pa</button>
+                            <button class="unit-chip" data-unit="J">J</button>
+                            <button class="unit-chip" data-unit="kJ">kJ</button>
+                            <button class="unit-chip" data-unit="kJ/mol">kJ/mol</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">Dimensionless & Special</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="none">none (dimensionless)</button>
+                            <button class="unit-chip" data-unit="%">% (percent)</button>
+                            <button class="unit-chip" data-unit="pH">pH</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================================================================
+             5. Modals: Scientific Constants Picker Modal (English)
+             =================================================================== -->
+        <div class="modal-backdrop" id="constModal" aria-hidden="true">
+            <div class="modal-dialog" role="dialog" aria-labelledby="constModalTitle">
+                <div class="modal-header">
+                    <div class="modal-title" id="constModalTitle">
+                        <span>Standard Scientific Constants</span>
+                    </div>
+                    <button class="modal-close-btn" data-close-modal="constModal" aria-label="Close">✕</button>
+                </div>
+                <div class="modal-body">
+                    <div class="constants-grid">
+                        <button class="constant-card-btn" data-insert-const="NA">
+                            <div class="constant-info">
+                                <span class="constant-token">NA</span>
+                                <span class="constant-name">Avogadro's Number</span>
+                            </div>
+                            <span class="constant-val">6.022 × 10²³ mol⁻¹</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="R_gas">
+                            <div class="constant-info">
+                                <span class="constant-token">R_gas</span>
+                                <span class="constant-name">Gas Constant (L·atm)</span>
+                            </div>
+                            <span class="constant-val">0.082057 L·atm/(mol·K)</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="R_si">
+                            <div class="constant-info">
+                                <span class="constant-token">R_si</span>
+                                <span class="constant-name">Universal Gas Constant (SI)</span>
+                            </div>
+                            <span class="constant-val">8.31446 J/(mol·K)</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="F_const">
+                            <div class="constant-info">
+                                <span class="constant-token">F_const</span>
+                                <span class="constant-name">Faraday Constant</span>
+                            </div>
+                            <span class="constant-val">96485.33 C/mol</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="h_const">
+                            <div class="constant-info">
+                                <span class="constant-token">h_const</span>
+                                <span class="constant-name">Planck's Constant</span>
+                            </div>
+                            <span class="constant-val">6.626 × 10⁻³⁴ J·s</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="c_light">
+                            <div class="constant-info">
+                                <span class="constant-token">c_light</span>
+                                <span class="constant-name">Speed of Light in Vacuum</span>
+                            </div>
+                            <span class="constant-val">2.998 × 10⁸ m/s</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="pi">
+                            <div class="constant-info">
+                                <span class="constant-token">pi (π)</span>
+                                <span class="constant-name">Mathematical Pi</span>
+                            </div>
+                            <span class="constant-val">3.14159265</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================================================================
+             6. Modals: Export Modal (English)
+             =================================================================== -->
+        <div class="modal-backdrop" id="exportModal" aria-hidden="true">
+            <div class="modal-dialog" role="dialog" aria-labelledby="exportModalTitle">
+                <div class="modal-header">
+                    <div class="modal-title" id="exportModalTitle">
+                        <span>Export Calculation Tape</span>
+                    </div>
+                    <button class="modal-close-btn" data-close-modal="exportModal" aria-label="Close">✕</button>
+                </div>
+                <div class="modal-body">
+                    <textarea id="exportTextarea" style="width: 100%; height: 180px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: var(--text-primary); font-family: var(--font-mono); padding: 10px; font-size: 12px; resize: none;" readonly></textarea>
+                    <div style="display: flex; gap: 10px; margin-top: 10px;">
+                        <button id="btnCopyExport" class="btn-primary-start" style="flex: 1; justify-content: center; height: 42px; border-radius: 8px; background: #00D2D3; color: #0B141E; font-weight: bold; border: none; cursor: pointer;">Copy to Clipboard</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- External ES6 Architecture Modules -->
+    <script type="module" src="lab_calc_controller.js"></script>
+
+    <!-- Standalone Self-Contained English Engine & Multi-Session Controller -->
+    <script>
+    (function () {
+        'use strict';
+
+        const SESSIONS_INDEX_KEY = 'labcalc_pro_sessions_index';
+        const ACTIVE_SESSION_KEY = 'labcalc_pro_tape_session';
+
+        // 1. Scientific Constants
+        const SCIENTIFIC_CONSTANTS = {
+            NA: 6.02214076e23,
+            R_gas: 0.082057,
+            R_si: 8.314462,
+            F_const: 96485.33,
+            h_const: 6.62607015e-34,
+            c_light: 2.99792458e8,
+            pi: Math.PI,
+            PI: Math.PI,
+            e: Math.E,
+            E: Math.E
+        };
+
+        const LAB_MATH_FUNCTIONS = {
+            sqrt: (x) => Math.sqrt(x),
+            cbrt: (x) => Math.cbrt(x),
+            log: (x) => Math.log10(x),
+            ln: (x) => Math.log(x),
+            exp: (x) => Math.exp(x),
+            abs: (x) => Math.abs(x),
+            sin: (x) => Math.sin(x),
+            cos: (x) => Math.cos(x),
+            tan: (x) => Math.tan(x),
+            round: (x, d = 0) => Math.round((x + Number.EPSILON) * Math.pow(10, d)) / Math.pow(10, d)
+        };
+
+        function safeRound(val, prec = 10) {
+            if (val === null || val === undefined || isNaN(val) || !isFinite(val)) return val;
+            const factor = Math.pow(10, prec);
+            return Math.round((val + Number.EPSILON) * factor) / factor;
+        }
+
+        function formatLabNumber(val) {
+            if (val === null || val === undefined || isNaN(val)) return '—';
+            if (!isFinite(val)) return val > 0 ? '∞' : '-∞';
+            if (val === 0) return '0';
+            const abs = Math.abs(val);
+            if (abs >= 1e12 || abs < 1e-4) {
+                return val.toExponential(5).replace('e+', 'e');
+            }
+            return String(safeRound(val, 8));
+        }
+
+        function evaluateExpression(raw, scope = {}) {
+            if (!raw || !raw.trim()) return null;
+            let expr = raw.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/,/g, '');
+
+            const merged = { ...SCIENTIFIC_CONSTANTS, ...scope };
+            
+            const sanitized = expr.replace(/[A-Za-z_][A-Za-z0-9_]*/g, (ident) => {
+                const upper = ident.toUpperCase();
+                if (LAB_MATH_FUNCTIONS[ident.toLowerCase()]) {
+                    return `LAB_FUNCS.${ident.toLowerCase()}`;
+                }
+                if (merged[ident] !== undefined) {
+                    return `(${merged[ident]})`;
+                }
+                if (merged[upper] !== undefined) {
+                    return `(${merged[upper]})`;
+                }
+                throw new Error(`Unknown variable: ${ident}`);
+            }).replace(/\^/g, '**');
+
+            const fn = new Function('LAB_FUNCS', `"use strict"; return (${sanitized});`);
+            const res = fn(LAB_MATH_FUNCTIONS);
+            if (isNaN(res)) throw new Error('Calculation returned NaN');
+            return safeRound(res, 10);
+        }
+
+        class Step {
+            constructor(opts = {}) {
+                this.id = opts.id || 'step_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+                this.variableName = opts.variableName || 'R1';
+                this.title = opts.title || '';
+                this.rawExpression = opts.rawExpression || '';
+                this.evaluatedValue = opts.evaluatedValue !== undefined ? opts.evaluatedValue : null;
+                this.unit = opts.unit || 'none';
+                this.isValid = true;
+                this.errorMessage = null;
+            }
+        }
+
+        class Session {
+            constructor(opts = {}) {
+                this.id = opts.id || 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+                this.sessionTitle = opts.sessionTitle || 'Solution Preparation & Lab Stoichiometry';
+                this.createdAt = opts.createdAt || Date.now();
+                this.updatedAt = opts.updatedAt || Date.now();
+                this.steps = (opts.steps || []).map((s, idx) => {
+                    const st = new Step(s);
+                    st.variableName = 'R' + (idx + 1);
+                    return st;
+                });
+            }
+
+            recalculate() {
+                const scope = {};
+                this.steps.forEach((step, idx) => {
+                    step.variableName = 'R' + (idx + 1);
+                    const expr = (step.rawExpression || '').trim();
+                    if (!expr) {
+                        step.evaluatedValue = null;
+                        step.isValid = true;
+                        step.errorMessage = null;
+                        return;
+                    }
+
+                    try {
+                        const val = evaluateExpression(expr, scope);
+                        step.evaluatedValue = val;
+                        step.isValid = true;
+                        step.errorMessage = null;
+                        scope[step.variableName] = val;
+                        scope[step.variableName.toLowerCase()] = val;
+                    } catch (err) {
+                        step.evaluatedValue = null;
+                        step.isValid = false;
+                        step.errorMessage = err.message || 'Calculation error';
+                    }
+                });
+                this.updatedAt = Date.now();
+            }
+        }
+
+        class StandaloneController {
+            constructor() {
+                this.session = null;
+                this.activeStepIndex = -1;
+                this.activeExpression = '';
+                this.activeUnit = 'none';
+            }
+
+            init() {
+                if (window.__labCalcControllerInstance) return;
+                window.__labCalcControllerInstance = this;
+
+                // Load cached session or initialize authentic English lab session
+                let cached = null;
+                try {
+                    const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (parsed && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+                            cached = new Session(parsed);
+                        }
+                    }
+                } catch (_) {}
+
+                if (!cached) {
+                    cached = new Session({
+                        sessionTitle: 'Solution Preparation & Lab Stoichiometry',
+                        steps: [
+                            {
+                                title: 'Molar mass of Potassium Permanganate (KMnO4)',
+                                rawExpression: '39.098 + 54.938 + (4 * 15.999)',
+                                unit: 'g/mol'
+                            },
+                            {
+                                title: 'Moles required for 500 mL of 0.02 M solution',
+                                rawExpression: '0.02 * 0.500',
+                                unit: 'mol'
+                            },
+                            {
+                                title: 'Required mass in grams (R1 * R2)',
+                                rawExpression: 'R1 * R2',
+                                unit: 'g'
+                            }
+                        ]
+                    });
+                }
+
+                this.session = cached;
+                this.session.recalculate();
+                this.save();
+
+                this.bindUI();
+                this.renderAllCards();
+                this.setDraftMode();
+            }
+
+            bindUI() {
+                // Back to Dashboard
+                document.getElementById('btnBackToDashboard')?.addEventListener('click', () => {
+                    if (window.AndroidBridge && typeof window.AndroidBridge.closeCalculator === 'function') {
+                        window.AndroidBridge.closeCalculator();
+                    } else if (window.history.length > 1) {
+                        window.history.back();
+                    } else {
+                        window.location.href = 'index.html';
+                    }
+                });
+
+                // Title Input
+                const titleInput = document.getElementById('sessionTitleInput');
+                if (titleInput) {
+                    titleInput.value = this.session.sessionTitle;
+                    titleInput.addEventListener('input', (e) => {
+                        this.session.sessionTitle = e.target.value;
+                        this.save();
+                    });
+                }
+
+                // New Session (Plus Button)
+                document.getElementById('btnNewSession')?.addEventListener('click', () => {
+                    this.createNewSession();
+                });
+
+                // Clear All (Trash Button)
+                document.getElementById('btnClearAll')?.addEventListener('click', () => {
+                    if (confirm('Clear all calculation steps in this tape?')) {
+                        this.session.steps = [];
+                        this.save();
+                        this.renderAllCards();
+                        this.setDraftMode();
+                        this.showToast('Calculation tape cleared', 'info');
+                    }
+                });
+
+                // History Modal (Clock/History Button)
+                document.getElementById('btnHistory')?.addEventListener('click', () => {
+                    this.openHistoryModal();
+                });
+
+                // Export Modal
+                document.getElementById('btnExport')?.addEventListener('click', () => {
+                    const modal = document.getElementById('exportModal');
+                    const ta = document.getElementById('exportTextarea');
+                    if (modal && ta) {
+                        let text = `# ${this.session.sessionTitle || 'Lab Calculation Tape'}\n\n`;
+                        text += `Date: ${new Date().toLocaleString('en-US')}\n\n`;
+                        this.session.steps.forEach((s, idx) => {
+                            text += `### R${idx + 1}: ${s.title || 'Step ' + (idx + 1)}\n`;
+                            text += `Formula: ${s.rawExpression}\n`;
+                            text += `Result: ${formatLabNumber(s.evaluatedValue)} ${s.unit !== 'none' ? s.unit : ''}\n\n`;
+                        });
+                        ta.value = text;
+                        modal.classList.add('open');
+                        modal.setAttribute('aria-hidden', 'false');
+                    }
+                });
+
+                document.getElementById('btnCopyExport')?.addEventListener('click', () => {
+                    const ta = document.getElementById('exportTextarea');
+                    if (ta && ta.value) {
+                        navigator.clipboard?.writeText(ta.value);
+                        this.showToast('Calculation tape copied to clipboard', 'success');
+                    }
+                });
+
+                // Modal Close Buttons
+                document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const targetId = btn.dataset.closeModal;
+                        const modal = document.getElementById(targetId);
+                        if (modal) {
+                            modal.classList.remove('open');
+                            modal.setAttribute('aria-hidden', 'true');
+                        }
+                    });
+                });
+
+                // Keypad Toggle
+                document.getElementById('btnToggleKeypad')?.addEventListener('click', () => {
+                    document.getElementById('bottomDock')?.classList.toggle('collapsed');
+                });
+
+                // Keypad Buttons
+                document.getElementById('scientificKeypad')?.addEventListener('click', (e) => {
+                    const btn = e.target.closest('button');
+                    if (!btn) return;
+
+                    if (btn.dataset.insert) {
+                        this.appendToken(btn.dataset.insert);
+                        return;
+                    }
+
+                    const action = btn.dataset.action;
+                    if (action === 'backspace') {
+                        this.backspace();
+                    } else if (action === 'clear-input') {
+                        this.clearActive();
+                    } else if (action === 'calculate') {
+                        this.calculate();
+                    } else if (action === 'negate') {
+                        this.negate();
+                    } else if (action === 'pick-const') {
+                        this.openModal('constModal');
+                    } else if (action === 'pick-unit') {
+                        this.openModal('unitModal');
+                    } else if (action === 'insert-prev') {
+                        const prevVar = this.session.steps.length > 0 ? `R${this.session.steps.length}` : 'R1';
+                        this.appendToken(prevVar);
+                    } else if (action === 'toggle-log') {
+                        this.appendToken('log(');
+                    }
+                });
+
+                // Modal Item Click - Constants
+                document.querySelectorAll('[data-insert-const]').forEach((b) => {
+                    b.addEventListener('click', () => {
+                        this.appendToken(b.dataset.insertConst);
+                        this.closeModal('constModal');
+                    });
+                });
+
+                // Modal Item Click - Units
+                document.querySelectorAll('[data-unit]').forEach((b) => {
+                    b.addEventListener('click', () => {
+                        const u = b.dataset.unit;
+                        this.activeUnit = u;
+                        const targetIdx = this.activeStepIndex >= 0 ? this.activeStepIndex : this.session.steps.length - 1;
+                        if (targetIdx >= 0 && this.session.steps[targetIdx]) {
+                            this.session.steps[targetIdx].unit = u;
+                            this.save();
+                            this.renderAllCards();
+                        }
+                        this.closeModal('unitModal');
+                        this.showToast(`Unit selected: ${u}`, 'info');
+                    });
+                });
+
+                // Tape Delegated Events
+                const tape = document.getElementById('calcTapeContainer');
+                tape?.addEventListener('click', (e) => {
+                    const del = e.target.closest('[data-delete-step]');
+                    if (del) {
+                        const idx = parseInt(del.dataset.deleteStep, 10);
+                        this.session.steps.splice(idx, 1);
+                        this.session.recalculate();
+                        this.save();
+                        this.renderAllCards();
+                        this.setDraftMode();
+                        this.showToast('Step deleted', 'info');
+                        return;
+                    }
+
+                    const clickVar = e.target.closest('[data-click-var]');
+                    if (clickVar) {
+                        this.appendToken(clickVar.dataset.clickVar);
+                        return;
+                    }
+
+                    const card = e.target.closest('[data-card-index]');
+                    if (card && !e.target.closest('input')) {
+                        const idx = parseInt(card.dataset.cardIndex, 10);
+                        this.targetStep(idx);
+                    }
+                });
+
+                tape?.addEventListener('input', (e) => {
+                    const titleEl = e.target.closest('[data-edit-title]');
+                    if (titleEl) {
+                        const idx = parseInt(titleEl.dataset.editTitle, 10);
+                        if (this.session.steps[idx]) {
+                            this.session.steps[idx].title = titleEl.value;
+                            this.save();
+                        }
+                    }
+                });
+            }
+
+            createNewSession() {
+                // Save current first
+                this.save();
+
+                // Create fresh tape
+                this.session = new Session({
+                    sessionTitle: 'Untitled Lab Tape',
+                    steps: []
+                });
+                this.save();
+
+                const titleInput = document.getElementById('sessionTitleInput');
+                if (titleInput) titleInput.value = this.session.sessionTitle;
+
+                this.renderAllCards();
+                this.setDraftMode();
+                this.showToast('New calculation tape created', 'info');
+            }
+
+            openHistoryModal() {
+                let modal = document.getElementById('labSessionsHistoryModal');
+                if (!modal) {
+                    modal = document.createElement('div');
+                    modal.id = 'labSessionsHistoryModal';
+                    modal.className = 'modal-backdrop';
+                    document.body.appendChild(modal);
+                }
+
+                modal.innerHTML = `
+                    <div class="modal-dialog sessions-history-dialog">
+                        <div class="modal-header">
+                            <div class="modal-title">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="9"></circle>
+                                    <polyline points="12 7 12 12 15 15"></polyline>
+                                </svg>
+                                <span>Calculation Sessions History</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <button id="btnHistoryNewTape" style="height: 32px; padding: 0 10px; font-size: 12px; background: rgba(0, 210, 211, 0.15); color: #00D2D3; border: 1px solid rgba(0, 210, 211, 0.3); border-radius: 6px; cursor: pointer;">
+                                    + New Tape
+                                </button>
+                                <button class="modal-close-btn" id="btnCloseHistorySheet">✕</button>
+                            </div>
+                        </div>
+                        <div class="modal-body" id="sessionsHistoryBody" style="padding: 12px; max-height: 400px; overflow-y: auto;">
+                            <!-- List rendered dynamically -->
+                        </div>
+                    </div>
+                `;
+
+                const close = () => {
+                    modal.classList.remove('open');
+                };
+
+                modal.querySelector('#btnCloseHistorySheet')?.addEventListener('click', close);
+                modal.addEventListener('click', (e) => {
+                    if (e.target === modal) close();
+                });
+
+                modal.querySelector('#btnHistoryNewTape')?.addEventListener('click', () => {
+                    close();
+                    this.createNewSession();
+                });
+
+                // Load sessions list from localStorage
+                let index = [];
+                try {
+                    const raw = localStorage.getItem(SESSIONS_INDEX_KEY);
+                    if (raw) index = JSON.parse(raw);
+                } catch (_) {}
+
+                const body = modal.querySelector('#sessionsHistoryBody');
+                if (!body) return;
+
+                if (!index || index.length === 0) {
+                    body.innerHTML = `
+                        <div style="text-align: center; padding: 32px 16px;">
+                            <div style="font-size: 36px; margin-bottom: 8px;">📁</div>
+                            <div style="font-weight: 600; font-size: 15px; color: var(--text-primary); margin-bottom: 4px;">No saved sessions yet</div>
+                            <div style="font-size: 12px; color: var(--text-muted); max-width: 300px; margin: 0 auto 16px;">
+                                Tapes are automatically saved as you enter steps.
+                            </div>
+                            <button id="btnEmptyCreate" style="height: 36px; padding: 0 16px; border-radius: 8px; background: #00D2D3; color: #0B141E; font-weight: bold; border: none; cursor: pointer;">
+                                Create First Tape
+                            </button>
+                        </div>
+                    `;
+                    body.querySelector('#btnEmptyCreate')?.addEventListener('click', () => {
+                        close();
+                        this.createNewSession();
+                    });
+                } else {
+                    body.innerHTML = `
+                        <div class="history-list-container">
+                            ${index.map((s) => {
+                                const isCurrent = this.session && s.id === this.session.id;
+                                return `
+                                <div class="history-session-card ${isCurrent ? 'current' : ''}">
+                                    <div class="history-card-header">
+                                        <span class="history-session-title">${s.sessionTitle || 'Untitled Tape'}</span>
+                                        ${isCurrent ? '<span class="history-current-badge">Active Tape</span>' : ''}
+                                    </div>
+                                    <div class="history-card-meta">
+                                        <span>📅 ${s.date}</span>
+                                        <span>🔢 ${s.stepCount} ${s.stepCount === 1 ? 'step' : 'steps'}</span>
+                                        <span>🎯 ${s.finalResult || '—'}</span>
+                                    </div>
+                                    <div class="history-card-actions">
+                                        <button class="btn-load-session" data-load-id="${s.id}">
+                                            ${isCurrent ? 'Active' : 'Open & Switch'}
+                                        </button>
+                                        <button class="btn-delete-session" data-delete-id="${s.id}" title="Delete session">
+                                            Delete
+                                        </button>
+                                    </div>
+                                </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    `;
+
+                    body.addEventListener('click', (e) => {
+                        const loadBtn = e.target.closest('[data-load-id]');
+                        if (loadBtn) {
+                            const id = loadBtn.dataset.loadId;
+                            this.loadSessionById(id);
+                            close();
+                            return;
+                        }
+
+                        const delBtn = e.target.closest('[data-delete-id]');
+                        if (delBtn) {
+                            const id = delBtn.dataset.deleteId;
+                            if (confirm('Delete this calculation session?')) {
+                                this.deleteSessionById(id);
+                                this.openHistoryModal(); // Refresh
+                            }
+                        }
+                    });
+                }
+
+                modal.classList.add('open');
+            }
+
+            loadSessionById(id) {
+                try {
+                    const raw = localStorage.getItem(`labcalc_session_${id}`);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        this.session = new Session(parsed);
+                        this.session.recalculate();
+                        this.save();
+
+                        const titleInput = document.getElementById('sessionTitleInput');
+                        if (titleInput) titleInput.value = this.session.sessionTitle;
+
+                        this.renderAllCards();
+                        this.setDraftMode();
+                        this.showToast(`Switched to: "${this.session.sessionTitle}"`, 'success');
+                    }
+                } catch (_) {}
+            }
+
+            deleteSessionById(id) {
+                try {
+                    localStorage.removeItem(`labcalc_session_${id}`);
+                    let index = [];
+                    const raw = localStorage.getItem(SESSIONS_INDEX_KEY);
+                    if (raw) index = JSON.parse(raw);
+                    index = index.filter((s) => s.id !== id);
+                    localStorage.setItem(SESSIONS_INDEX_KEY, JSON.stringify(index));
+
+                    if (this.session && this.session.id === id) {
+                        this.createNewSession();
+                    }
+                    this.showToast('Session deleted', 'info');
+                } catch (_) {}
+            }
+
+            openModal(id) {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.classList.add('open');
+                    el.setAttribute('aria-hidden', 'false');
+                }
+            }
+
+            closeModal(id) {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.classList.remove('open');
+                    el.setAttribute('aria-hidden', 'true');
+                }
+            }
+
+            save() {
+                if (!this.session) return;
+                try {
+                    const serialized = {
+                        id: this.session.id,
+                        sessionTitle: this.session.sessionTitle,
+                        createdAt: this.session.createdAt,
+                        updatedAt: Date.now(),
+                        steps: this.session.steps
+                    };
+
+                    localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(serialized));
+                    localStorage.setItem(`labcalc_session_${this.session.id}`, JSON.stringify(serialized));
+
+                    // Update index
+                    let index = [];
+                    const raw = localStorage.getItem(SESSIONS_INDEX_KEY);
+                    if (raw) index = JSON.parse(raw);
+
+                    let finalSnippet = '—';
+                    if (this.session.steps.length > 0) {
+                        const last = this.session.steps[this.session.steps.length - 1];
+                        finalSnippet = `${last.variableName}: ${formatLabNumber(last.evaluatedValue)} ${last.unit !== 'none' ? last.unit : ''}`.trim();
+                    }
+
+                    const summary = {
+                        id: this.session.id,
+                        sessionTitle: this.session.sessionTitle,
+                        date: new Date().toLocaleDateString('en-US'),
+                        stepCount: this.session.steps.length,
+                        updatedAt: Date.now(),
+                        finalResult: finalSnippet
+                    };
+
+                    const existingIdx = index.findIndex((s) => s.id === this.session.id);
+                    if (existingIdx >= 0) {
+                        index[existingIdx] = summary;
+                    } else {
+                        index.unshift(summary);
+                    }
+
+                    index.sort((a, b) => b.updatedAt - a.updatedAt);
+                    localStorage.setItem(SESSIONS_INDEX_KEY, JSON.stringify(index));
+                } catch (_) {}
+            }
+
+            showToast(msg, type = 'info') {
+                let box = document.getElementById('labCalcToastContainer');
+                if (!box) {
+                    box = document.createElement('div');
+                    box.id = 'labCalcToastContainer';
+                    box.className = 'lab-toast-container';
+                    document.body.appendChild(box);
+                }
+                const toast = document.createElement('div');
+                toast.className = `lab-toast ${type}`;
+                toast.textContent = msg;
+                box.appendChild(toast);
+                setTimeout(() => toast.remove(), 2200);
+            }
+
+            appendToken(tok) {
+                this.activeExpression += tok;
+                this.updateLive();
+            }
+
+            backspace() {
+                this.activeExpression = this.activeExpression.slice(0, -1);
+                this.updateLive();
+            }
+
+            clearActive() {
+                this.activeExpression = '';
+                this.updateLive();
+            }
+
+            negate() {
+                if (!this.activeExpression) {
+                    this.activeExpression = '-';
+                } else if (this.activeExpression.startsWith('-')) {
+                    this.activeExpression = this.activeExpression.substring(1);
+                } else {
+                    this.activeExpression = '-' + this.activeExpression;
+                }
+                this.updateLive();
+            }
+
+            updateLive() {
+                const disp = document.getElementById('activeFormulaDisplay');
+                if (disp) disp.textContent = this.activeExpression;
+
+                const prev = document.getElementById('livePreviewVal');
+                if (!this.activeExpression.trim()) {
+                    if (prev) prev.textContent = '—';
+                    return;
+                }
+
+                try {
+                    const scope = {};
+                    this.session.steps.forEach((s) => {
+                        if (s.isValid && s.evaluatedValue !== null) {
+                            scope[s.variableName] = s.evaluatedValue;
+                        }
+                    });
+                    const res = evaluateExpression(this.activeExpression, scope);
+                    if (prev) prev.textContent = res !== null ? formatLabNumber(res) : '—';
+                } catch (_) {
+                    if (prev) prev.textContent = '...';
+                }
+            }
+
+            setDraftMode() {
+                this.activeStepIndex = -1;
+                this.activeExpression = '';
+                const target = document.getElementById('activeTargetBadge');
+                if (target) {
+                    target.innerHTML = `<span>R${this.session.steps.length + 1}</span>`;
+                }
+                this.updateLive();
+            }
+
+            targetStep(idx) {
+                if (idx < 0 || idx >= this.session.steps.length) return;
+                this.activeStepIndex = idx;
+                const step = this.session.steps[idx];
+                this.activeExpression = step.rawExpression;
+                const target = document.getElementById('activeTargetBadge');
+                if (target) {
+                    target.innerHTML = `<span>${step.variableName}</span>`;
+                }
+                this.updateLive();
+                document.querySelectorAll('.tape-card').forEach((c, i) => {
+                    c.classList.toggle('active', i === idx);
+                });
+            }
+
+            calculate() {
+                const expr = this.activeExpression.trim();
+                if (!expr) return;
+
+                if (this.activeStepIndex >= 0 && this.activeStepIndex < this.session.steps.length) {
+                    this.session.steps[this.activeStepIndex].rawExpression = expr;
+                } else {
+                    this.session.steps.push(new Step({
+                        variableName: `R${this.session.steps.length + 1}`,
+                        rawExpression: expr,
+                        unit: this.activeUnit !== 'none' ? this.activeUnit : 'none'
+                    }));
+                }
+
+                this.session.recalculate();
+                this.save();
+                this.renderAllCards();
+                this.setDraftMode();
+
+                const tape = document.getElementById('calcTapeContainer');
+                if (tape) tape.scrollTo({ top: tape.scrollHeight, behavior: 'smooth' });
+                this.showToast('Calculation completed', 'success');
+            }
+
+            renderAllCards() {
+                const tape = document.getElementById('calcTapeContainer');
+                if (!tape) return;
+                tape.innerHTML = '';
+
+                this.session.steps.forEach((step, idx) => {
+                    const card = document.createElement('article');
+                    card.className = `tape-card ${step.isValid ? '' : 'has-error'} ${idx === this.activeStepIndex ? 'active' : ''}`;
+                    card.dataset.cardIndex = idx;
+
+                    card.innerHTML = `
+                        <div class="card-header">
+                            <div class="card-identity">
+                                <span class="var-badge" data-click-var="${step.variableName}" title="Click to reference variable">${step.variableName}</span>
+                                <input type="text" class="card-title-input" data-edit-title="${idx}" placeholder="Step title / description..." value="${step.title || ''}" />
+                            </div>
+                            <div class="card-actions">
+                                <span class="unit-badge" title="Laboratory unit">${step.unit !== 'none' ? step.unit : 'none'}</span>
+                                <button class="card-icon-btn danger" data-delete-step="${idx}" title="Delete step">✕</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="formula-line" dir="ltr">${step.rawExpression}</div>
+                            <div class="result-line">
+                                <span class="equals-symbol">=</span>
+                                <span class="result-number" dir="ltr">${step.isValid ? formatLabNumber(step.evaluatedValue) : '<span class="error-text">' + (step.errorMessage || 'Error') + '</span>'}</span>
+                                ${step.unit !== 'none' ? '<span class="result-unit">' + step.unit + '</span>' : ''}
+                            </div>
+                        </div>
+                    `;
+                    tape.appendChild(card);
+                });
+            }
+        }
+
+        const boot = () => {
+            const ctrl = new StandaloneController();
+            ctrl.init();
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', boot);
+        } else {
+            boot();
+        }
+    })();
+    </script>
+</body>
+</html>

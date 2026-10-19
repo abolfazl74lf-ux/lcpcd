@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ketcher Offline Frame</title>
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; display: flex; flex-direction: column; }
+        #ketcher-frame { flex: 1; border: none; width: 100%; }
+        #analyze-btn { padding: 16px; background-color: #6750A4; color: white; border: none; font-size: 16px; font-weight: bold; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <!-- 
+      INSTRUCTIONS FOR KETCHER OFFLINE USE:
+      Ketcher is a complex React-based SPA and is extremely difficult to load purely via Unpkg CDN tags without a bundler.
+      To use it entirely offline in this Android app:
+      1. Go to: https://github.com/epam/ketcher/releases
+      2. Download the latest `ketcher-standalone-x.x.x.zip`
+      3. Extract the contents into your Android project at: `app/src/main/assets/ketcher/`
+      4. Update your Compose AndroidView loadUrl to: "file:///android_asset/ketcher_offline_setup.html"
+    -->
+    <iframe id="ketcher-frame" src="ketcher/index.html"></iframe>
+    <button id="analyze-btn" onclick="analyze()">Analyze Structure</button>
+    
+    <script>
+        function analyze() {
+            var frame = document.getElementById('ketcher-frame');
+            if (frame.contentWindow && frame.contentWindow.ketcher) {
+                frame.contentWindow.ketcher.getSmiles().then(function(smiles) {
+                    if (window.Android) {
+                        window.Android.onSmilesAnalyzed(smiles);
+                    }
+                }).catch(function(err) {
+                    console.error("Ketcher error:", err);
+                });
+            } else {
+                alert("Ketcher editor is not fully loaded or missing offline files.");
+            }
+        }
+    </script>
+</body>
+</html>

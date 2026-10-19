@@ -1,0 +1,43 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Glass Background Tint -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M50,16 L50,42 L24,96 C20,104 26,108 34,108 L86,108 C94,108 100,104 96,96 L70,42 L70,16 Z" />
+    <!-- Orange Liquid inside Erlenmeyer -->
+    <path
+        android:fillColor="#F97316"
+        android:pathData="M38,68 L82,68 L96,98 C98,102 95,106 90,106 L30,106 C25,106 22,102 24,98 Z" />
+    <path
+        android:fillColor="#EA580C"
+        android:pathData="M38,68 L82,68 L85,74 L35,74 Z" />
+    <!-- Measurement Graduation Markings on Right -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M60,64 L68,64 M64,72 L72,72 M60,80 L76,80 M64,88 L80,88 M60,96 L84,96" />
+    <!-- Glass Flask Outer Outline -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M50,16 L50,42 L24,96 C21.5,102 25,108 32,108 L88,108 C95,108 98.5,102 96,96 L70,42 L70,16" />
+    <!-- Rim Lip at Top -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M46,16 L74,16" />
+    <!-- Glass Reflection Highlight on Left -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.75"
+        android:pathData="M32,96 L48,60 L52,42" />
+</vector>

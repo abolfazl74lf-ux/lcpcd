@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>LabCalc Pro - Scientific Computing Dashboard</title>
+    <style>
+        :root {
+            --bg-main: #F8FAFC;
+            --bg-card: #FFFFFF;
+            --text-primary: #0F172A;
+            --text-secondary: #64748B;
+            --primary-purple: #5E35B1;
+            --primary-purple-light: #7E57C2;
+            --purple-glow: rgba(126, 87, 194, 0.4);
+            --border-color: rgba(226, 232, 240, 0.8);
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.06);
+            --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
+            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg-main: #0B1120;
+                --bg-card: #161F30;
+                --text-primary: #F8FAFC;
+                --text-secondary: #94A3B8;
+                --border-color: rgba(255, 255, 255, 0.08);
+                --shadow-sm: 0 1px 4px rgba(0,0,0,0.4);
+                --shadow-md: 0 6px 18px rgba(0,0,0,0.5);
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-primary);
+            font-family: var(--font-family);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* =====================================================================
+           Main Dashboard Header
+           ===================================================================== */
+        .dashboard-header {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 18px;
+            background: var(--bg-card);
+            border-bottom: 1px solid var(--border-color);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .header-brand-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        /* Interactive Brand Badge Launcher Button [C] */
+        .brand-badge-btn {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #5E35B1 0%, #7E57C2 100%);
+            border: 1.2px solid rgba(209, 196, 233, 0.5);
+            color: #FFFFFF;
+            cursor: pointer;
+            outline: none;
+            user-select: none;
+            box-shadow: 0 2px 8px rgba(94, 53, 177, 0.35);
+            transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+        }
+
+        /* Active scale animation (active:scale-95) */
+        .brand-badge-btn:active,
+        .brand-badge-btn.active {
+            transform: scale(0.95);
+            box-shadow: 0 1px 4px rgba(94, 53, 177, 0.4);
+        }
+
+        .brand-badge-btn:focus-visible {
+            outline: 2px solid #B39DDB;
+            outline-offset: 2.5px;
+        }
+
+        .brand-badge-btn .badge-letter {
+            font-size: 18px;
+            font-weight: 700;
+            color: #FFFFFF;
+            line-height: 1;
+            pointer-events: none;
+        }
+
+        /* Subtle pulsing glow ring */
+        .brand-badge-btn .badge-pulse-glow {
+            position: absolute;
+            inset: -3px;
+            border-radius: 11px;
+            background: rgba(126, 87, 194, 0.35);
+            z-index: -1;
+            pointer-events: none;
+            animation: subtle-launcher-pulse 2.2s infinite ease-in-out;
+        }
+
+        @keyframes subtle-launcher-pulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 0.35;
+            }
+            50% {
+                transform: scale(1.12);
+                opacity: 0.8;
+            }
+        }
+
+        /* Subtle Tooltip for Smart Lab Tape Calculator */
+        .brand-badge-btn .custom-tooltip {
+            position: absolute;
+            top: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%) translateY(4px);
+            background: #1E293B;
+            color: #F8FAFC;
+            font-size: 11px;
+            font-weight: 500;
+            padding: 5px 9px;
+            border-radius: 6px;
+            white-space: nowrap;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 100;
+        }
+
+        .brand-badge-btn:hover .custom-tooltip,
+        .brand-badge-btn:focus .custom-tooltip {
+            opacity: 1;
+            visibility: visible;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .brand-title {
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: -0.3px;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .header-action-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+
+        .header-action-btn:hover {
+            background: rgba(0, 0, 0, 0.05);
+            color: var(--text-primary);
+        }
+
+        /* =====================================================================
+           Dashboard Content & Hero Quick Launcher
+           ===================================================================== */
+        .main-container {
+            max-width: 900px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 20px 16px 80px 16px;
+            flex: 1;
+        }
+
+        .hero-banner {
+            background: linear-gradient(135deg, rgba(94, 53, 177, 0.08) 0%, rgba(0, 210, 211, 0.08) 100%);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .hero-badge-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            background: rgba(94, 53, 177, 0.12);
+            color: #5E35B1;
+            font-size: 12px;
+            font-weight: 600;
+            width: fit-content;
+        }
+
+        .hero-title {
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        .hero-desc {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        .hero-launch-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 18px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #5E35B1, #7E57C2);
+            color: #FFFFFF;
+            font-size: 14px;
+            font-weight: 600;
+            border: none;
+            cursor: pointer;
+            width: fit-content;
+            transition: transform 0.15s ease, box-shadow 0.2s ease;
+        }
+
+        .hero-launch-btn:active {
+            transform: scale(0.96);
+        }
+
+        /* Categories Grid */
+        .categories-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 16px;
+        }
+
+        .category-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            cursor: pointer;
+            box-shadow: var(--shadow-sm);
+            transition: transform 0.15s ease, box-shadow 0.2s ease;
+        }
+
+        .category-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        .category-card-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            margin-bottom: 4px;
+        }
+
+        .category-card-title {
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .category-card-desc {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- =====================================================================
+         1. Main Dashboard Header
+         ===================================================================== -->
+    <header class="dashboard-header" role="banner">
+        <div class="header-brand-group">
+            <!-- Focusable, Accessible Launcher Button [C] -->
+            <button 
+                id="btnOpenLabCalculator" 
+                class="brand-badge-btn" 
+                type="button"
+                aria-label="Smart Lab Tape Calculator" 
+                data-tooltip="Smart Lab Tape Calculator"
+                title="Smart Lab Tape Calculator"
+                tabindex="0"
+            >
+                <span class="badge-letter">C</span>
+                <span class="badge-pulse-glow" aria-hidden="true"></span>
+                <span class="custom-tooltip" role="tooltip">Smart Lab Tape Calculator</span>
+            </button>
+            <span class="brand-title">LabCalc Pro</span>
+        </div>
+
+        <div class="header-actions">
+            <button class="header-action-btn" title="Project Workflow Mind Map" aria-label="Workflow">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="18" cy="5" r="3"></circle>
+                    <circle cx="6" cy="12" r="3"></circle>
+                    <circle cx="18" cy="19" r="3"></circle>
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+                </svg>
+            </button>
+            <button class="header-action-btn" title="Lab Notebook" aria-label="Notebook">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- =====================================================================
+         2. Main Dashboard Content
+         ===================================================================== -->
+    <main class="main-container" role="main">
+        <section class="hero-banner">
+            <span class="hero-badge-tag">✨ Newly Added Feature</span>
+            <h2 class="hero-title">Smart Lab Tape Calculator</h2>
+            <p class="hero-desc">
+                Step-by-step sequential laboratory calculations with reactive variable dependencies (R1, R2, ...), 
+                instant unit selection, IndexedDB persistence, and multi-format laboratory reports. Tap the <strong>[C]</strong> badge 
+                above anytime for quick access.
+            </p>
+            <button id="heroLaunchBtn" class="hero-launch-btn" type="button">
+                <span>Launch Smart Lab Tape</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
+            </button>
+        </section>
+
+        <section class="categories-section">
+            <div class="categories-grid">
+                <div class="category-card" onclick="location.href='lab_calculator.html'">
+                    <div class="category-card-icon" style="background: rgba(94, 53, 177, 0.12); color: #5E35B1;">⚗️</div>
+                    <h3 class="category-card-title">Solution Preparation</h3>
+                    <p class="category-card-desc">Molarity, normality, serial dilutions, buffer systems & stock solutions.</p>
+                </div>
+                <div class="category-card" onclick="location.href='reference_center.html'">
+                    <div class="category-card-icon" style="background: rgba(2, 132, 199, 0.12); color: #0284C7;">📚</div>
+                    <h3 class="category-card-title">Scientific References</h3>
+                    <p class="category-card-desc">Comprehensive reference documents, safety datasheets and protocol library.</p>
+                </div>
+                <div class="category-card" onclick="location.href='universal_stoichiometry.html'">
+                    <div class="category-card-icon" style="background: rgba(16, 185, 129, 0.12); color: #10B981;">🧪</div>
+                    <h3 class="category-card-title">Universal Stoichiometry</h3>
+                    <p class="category-card-desc">Chemical balance, reaction yields, limiting reagents and mass conversions.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- =====================================================================
+         3. Navigation Routing Script & Hardware Back Button Support
+         ===================================================================== -->
+    <script>
+        /**
+         * Navigation Router for LabCalc Pro
+         * Manages seamless transition to lab_calculator.html and handles hardware back gestures.
+         */
+        (function initDashboardNavigation() {
+            const btnOpenLabCalculator = document.getElementById('btnOpenLabCalculator');
+            const heroLaunchBtn = document.getElementById('heroLaunchBtn');
+
+            function navigateToLabCalculator() {
+                if (!btnOpenLabCalculator) return;
+
+                // Visual tap feedback animation: active:scale-95
+                btnOpenLabCalculator.classList.add('active');
+
+                setTimeout(() => {
+                    btnOpenLabCalculator.classList.remove('active');
+                    // Seamless transition to lab_calculator.html
+                    window.location.href = 'lab_calculator.html';
+                }, 120);
+            }
+
+            if (btnOpenLabCalculator) {
+                btnOpenLabCalculator.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    navigateToLabCalculator();
+                });
+
+                // Keyboard Accessibility: Enter and Space triggers click
+                btnOpenLabCalculator.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigateToLabCalculator();
+                    }
+                });
+            }
+
+            if (heroLaunchBtn) {
+                heroLaunchBtn.addEventListener('click', () => {
+                    navigateToLabCalculator();
+                });
+            }
+
+            // Android Hardware Back Navigation Integration
+            window.addEventListener('popstate', (e) => {
+                console.log('[Router] Dashboard view restored via popstate');
+            });
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Glass Funnel Fill (Cone & Stem) -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M24,24 C40,30 80,30 96,24 L68,66 L68,104 L52,112 L52,66 Z" />
+    <!-- Glass Interior Rim -->
+    <path
+        android:fillColor="#BAE6FD"
+        android:strokeColor="#1E242B"
+        android:strokeWidth="3.5"
+        android:pathData="M60,14 C82,14 98,18.5 98,24 C98,29.5 82,34 60,34 C38,34 22,29.5 22,24 C22,18.5 38,14 60,14 Z" />
+    <!-- Glass Reflection Highlighting -->
+    <path
+        android:fillColor="#F0F9FF"
+        android:pathData="M34,28 L56,66 L56,108 L54,109 L54,66 L28,26 C30,27 32,27.5 34,28 Z" />
+    <!-- Outer Outline -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M22,24 L52,66 L52,112 L68,104 L68,66 L98,24" />
+</vector>

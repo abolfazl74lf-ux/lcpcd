@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- Load JSME from a reliable CDN -->
+    <script type="text/javascript" language="javascript" src="https://jsme-editor.github.io/dist/jsme/jsme.nocache.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #F8F9FA;
+        }
+        #jsme_container {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+    <script>
+        var jsmeApplet;
+
+        // JSME callback when it finishes loading
+        function jsmeOnLoad() {
+            // Initialize JSME in the container
+            jsmeApplet = new JSApplet.JSME("jsme_container", "100%", "100%", {
+                "options": "oldlook,star"
+            });
+            
+            // Set callback for structure changes
+            jsmeApplet.setCallBack("AfterStructureModified", function(event) {
+                var smiles = event.src.smiles();
+                
+                // Communicate with Android JavascriptInterface
+                if (window.Android) {
+                    window.Android.onSmilesChanged(smiles);
+                }
+            });
+        }
+    </script>
+</head>
+<body>
+    <div id="jsme_container"></div>
+</body>
+</html>
