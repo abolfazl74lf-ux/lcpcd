@@ -65,4 +65,11 @@ class ToolSearchCatalogTest {
         val notebookTool = tools.find { it.id == "notebook" }
         assertNotNull("Notebook tool should be included", notebookTool)
     }
+
+    @Test
+    fun testUniqueToolRoutes() {
+        val tools = ToolSearchCatalog.getAllSearchableTools()
+        val routes = tools.map { it.route }
+        assertEquals("All searchable tools must have unique routes", routes.size, routes.distinct().size)
+    }
 }

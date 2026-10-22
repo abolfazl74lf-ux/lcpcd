@@ -1,9 +1,14 @@
 package com.example.ui.calculators.ruler
 
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -12,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -24,15 +30,18 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -43,13 +52,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,10 +73,13 @@ import com.example.ui.components.MeasurementCanvasView
 import com.example.ui.components.MeasurementMode
 import com.example.ui.utils.ShareUtils
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -76,18 +93,24 @@ fun DigitalRulerScreen(
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
+    val xdpi = context.resources.displayMetrics.xdpi
+    fun pxToMm(px: Float): Float = (px / xdpi) * 25.4f
+    fun pxAreaToMm2(pxArea: Float): Float = pxArea * ((25.4f / xdpi) * (25.4f / xdpi))
+
     var selectedMode by remember { mutableStateOf(MeasurementMode.LINE) }
     var currentLengthMm by remember { mutableStateOf<Float?>(null) }
     var currentAreaMm2 by remember { mutableStateOf<Float?>(null) }
     var resetMaskTrigger by remember { mutableIntStateOf(0) }
 
     var backgroundImageBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val isImageLoaded = backgroundImageBitmap != null
     var customPixelsPerMm by remember { mutableStateOf<Float?>(null) }
     var showCalibrationDialog by remember { mutableStateOf(false) }
     var pendingCalibrationPixelDistance by remember { mutableStateOf(0f) }
     var calibrationInputValue by remember { mutableStateOf("") }
 
     var isAxisLocked by remember { mutableStateOf(false) }
+    var isShiftModifierActive by remember { mutableStateOf(false) }
     var imageRotation by remember { mutableFloatStateOf(0f) }
     var selectedUnit by remember { mutableStateOf("nm") }
 
@@ -112,6 +135,8 @@ fun DigitalRulerScreen(
     }
     var isTuningPanelExpanded by remember { mutableStateOf(initialAutoMeasure) }
     var isTouchFixActive by remember { mutableStateOf(true) }
+    var isLassoModeActive by remember { mutableStateOf(false) }
+    val lassoScreenPoints = remember { mutableStateListOf<Offset>() }
 
     fun loadSampleTemCluster() {
         val sampleBmp = ParticleAnalyzer.generateSampleTemBitmap()
@@ -198,7 +223,7 @@ fun DigitalRulerScreen(
 
     fun runAutoMeasure(showSummaryOnComplete: Boolean = true) {
         if (backgroundImageBitmap == null) {
-            Toast.makeText(context, "Please load a TEM/SEM image or tap 'Sample TEM'", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Please load a TEM/SEM image", Toast.LENGTH_SHORT).show()
             return
         }
         val pixelsPerUnit = customPixelsPerMm
@@ -420,15 +445,84 @@ fun DigitalRulerScreen(
                             Icon(Icons.Default.Refresh, contentDescription = "Reset Mask")
                         }
                     }
-                    IconButton(onClick = {
-                        ShareUtils.shareMeasurementResult(
-                            context = context,
-                            mode = selectedMode.name,
-                            lengthMm = currentLengthMm,
-                            areaMm2 = currentAreaMm2
-                        )
-                    }) {
-                        Icon(Icons.Default.Share, contentDescription = "Share")
+                    var showExportMenu by remember { mutableStateOf(false) }
+
+                    Box {
+                        IconButton(
+                            onClick = { showExportMenu = true },
+                            modifier = Modifier.testTag("btn_export_share_menu")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = "Export and Share Options")
+                        }
+
+                        DropdownMenu(
+                            expanded = showExportMenu,
+                            onDismissRequest = { showExportMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Export Data to Excel (CSV)") },
+                                onClick = {
+                                    showExportMenu = false
+                                    if (detectedParticles.isEmpty()) {
+                                        Toast.makeText(context, "No detected particles to export", Toast.LENGTH_SHORT).show()
+                                        return@DropdownMenuItem
+                                    }
+                                    val ppu = customPixelsPerMm ?: 1f
+                                    val particlesList = detectedParticles.map { it.toParticle(ppu) }
+                                    pendingCsvExport = generateCsvData(particlesList)
+                                    csvExportLauncher.launch("Nanoparticles_Report.csv")
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.FileDownload, contentDescription = null)
+                                },
+                                modifier = Modifier.testTag("menu_export_csv")
+                            )
+
+                            DropdownMenuItem(
+                                text = { Text("Save Annotated Image") },
+                                onClick = {
+                                    showExportMenu = false
+                                    val base = backgroundImageBitmap
+                                    if (base == null) {
+                                        Toast.makeText(context, "No image loaded to annotate", Toast.LENGTH_SHORT).show()
+                                        return@DropdownMenuItem
+                                    }
+                                    if (detectedParticles.isEmpty()) {
+                                        Toast.makeText(context, "No detected particles to annotate", Toast.LENGTH_SHORT).show()
+                                        return@DropdownMenuItem
+                                    }
+                                    val ppu = customPixelsPerMm ?: 1f
+                                    val particlesList = detectedParticles.map { it.toParticle(ppu) }
+                                    val annotated = generateAnnotatedBitmap(base, particlesList)
+                                    val saved = saveAnnotatedBitmapToGallery(context, annotated, "Nanoparticles_Annotated")
+                                    if (saved) {
+                                        Toast.makeText(context, "Annotated image saved to Pictures/Gallery!", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(context, "Failed to save annotated image", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.AddAPhoto, contentDescription = null)
+                                },
+                                modifier = Modifier.testTag("menu_save_annotated_image")
+                            )
+
+                            DropdownMenuItem(
+                                text = { Text("Share Measurement Text") },
+                                onClick = {
+                                    showExportMenu = false
+                                    ShareUtils.shareMeasurementResult(
+                                        context = context,
+                                        mode = selectedMode.name,
+                                        lengthMm = currentLengthMm,
+                                        areaMm2 = currentAreaMm2
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Share, contentDescription = null)
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -448,12 +542,6 @@ fun DigitalRulerScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = false,
-                    onClick = { loadSampleTemCluster() },
-                    label = { Text("Sample TEM") },
-                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = "Sample TEM", modifier = Modifier.size(18.dp)) }
-                )
                 if (backgroundImageBitmap != null) {
                     FilterChip(
                         selected = false,
@@ -505,10 +593,11 @@ fun DigitalRulerScreen(
                             }
                         )
                         FilterChip(
-                            selected = isTouchFixActive,
+                            selected = isTouchFixActive && !isLassoModeActive,
                             onClick = {
                                 isTouchFixActive = !isTouchFixActive
                                 if (isTouchFixActive) {
+                                    isLassoModeActive = false
                                     showParticleOverlay = true
                                     Toast.makeText(context, "Touch Fix: Tap particle to delete • Tap empty to add", Toast.LENGTH_SHORT).show()
                                 }
@@ -521,6 +610,28 @@ fun DigitalRulerScreen(
                                 selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
                             )
+                        )
+                        FilterChip(
+                            selected = isLassoModeActive,
+                            onClick = {
+                                isLassoModeActive = !isLassoModeActive
+                                if (isLassoModeActive) {
+                                    isTouchFixActive = false
+                                    showParticleOverlay = true
+                                    Toast.makeText(context, "Freehand Lasso: Draw a closed loop around a nanoparticle", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    lassoScreenPoints.clear()
+                                }
+                            },
+                            label = { Text("Freehand Lasso") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Gesture, contentDescription = "Freehand Lasso", modifier = Modifier.size(18.dp))
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            modifier = Modifier.testTag("freehand_lasso_chip")
                         )
                         FilterChip(
                             selected = false,
@@ -566,15 +677,28 @@ fun DigitalRulerScreen(
             // Mode hint text
             Text(
                 text = when {
-                    showParticleOverlay && isTouchFixActive -> "Tap on an existing green circle to remove it • Tap on an empty spot to add a particle circle."
+                    showParticleOverlay && isLassoModeActive -> "Freehand Lasso: Draw a closed loop around an irregular nanoparticle to measure its exact Equivalent Diameter."
+                    showParticleOverlay && isTouchFixActive -> "Tap on an existing contour to remove it • Tap on an empty spot to add a particle."
                     selectedMode == MeasurementMode.CALIBRATE -> "Draw calibration line over the scale bar reference, then tap Done."
-                    selectedMode == MeasurementMode.LINE -> "Drag to measure distance/length."
-                    selectedMode == MeasurementMode.CIRCLE -> "Drag from center to measure radius and circular area."
+                    selectedMode == MeasurementMode.LINE -> if (isImageLoaded) {
+                        if (isShiftModifierActive) "Shift ON: Line snaps to 45° increments (horizontal, vertical, diagonal)." else "Drag to measure distance/length • Shift FAB locks 45° angles."
+                    } else {
+                        if (isShiftModifierActive) "Physical Ruler (Shift ON): Snaps to 45° increments • Hardware Calibrated (${xdpi.roundToInt()} DPI)." else "Physical Screen Ruler: Place object (hydrogel, specimen) on screen & drag calipers to measure in mm/cm."
+                    }
+                    selectedMode == MeasurementMode.CIRCLE -> if (isImageLoaded) {
+                        "Drag from center to measure radius and circular area."
+                    } else {
+                        "Physical Screen Caliper: Measure circular object diameter & area in mm² / cm²."
+                    }
                     selectedMode == MeasurementMode.MASK_ERASER -> "Erase mask around nanoparticles."
                     else -> ""
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (showParticleOverlay && isTouchFixActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = when {
+                    showParticleOverlay && isLassoModeActive -> MaterialTheme.colorScheme.primary
+                    showParticleOverlay && isTouchFixActive -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -595,7 +719,7 @@ fun DigitalRulerScreen(
                         factory = { ctx ->
                             MeasurementCanvasView(ctx).apply {
                                 currentMode = selectedMode
-                                measurementUnit = selectedUnit
+                                measurementUnit = if (isImageLoaded) selectedUnit else "mm"
                                 onMeasurementUpdated = { length, area ->
                                     currentLengthMm = length
                                     currentAreaMm2 = area
@@ -608,10 +732,11 @@ fun DigitalRulerScreen(
                         update = { view ->
                             view.currentMode = selectedMode
                             view.backgroundImage = backgroundImageBitmap
-                            view.customPixelsPerUnit = customPixelsPerMm
-                            view.measurementUnit = selectedUnit
+                            view.customPixelsPerUnit = if (isImageLoaded) customPixelsPerMm else null
+                            view.measurementUnit = if (isImageLoaded) selectedUnit else "mm"
                             view.imageRotation = imageRotation
                             view.isAxisLocked = isAxisLocked
+                            view.isShiftModifierActive = isShiftModifierActive
                             view.onMeasurementUpdated = { length, area ->
                                 currentLengthMm = length
                                 currentAreaMm2 = area
@@ -626,14 +751,129 @@ fun DigitalRulerScreen(
                     )
                 }
 
-                // Interactive Particle Overlay with Manual Touch Correction (Tap to Delete / Add)
+                // Floating Banner for Physical Screen Ruler Mode
+                if (!isImageLoaded && (currentLengthMm != null || currentAreaMm2 != null)) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                            .testTag("physical_ruler_banner"),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                        shadowElevation = 4.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Straighten,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            val bannerText = when (selectedMode) {
+                                MeasurementMode.LINE -> {
+                                    val len = currentLengthMm ?: 0f
+                                    if (len >= 10f) {
+                                        "Screen Ruler: ${String.format(Locale.US, "%.1f mm (%.2f cm)", len, len / 10f)}"
+                                    } else {
+                                        "Screen Ruler: ${String.format(Locale.US, "%.1f mm", len)}"
+                                    }
+                                }
+                                MeasurementMode.CIRCLE -> {
+                                    val area = currentAreaMm2 ?: 0f
+                                    if (area >= 100f) {
+                                        "Screen Caliper Area: ${String.format(Locale.US, "%.1f mm² (%.2f cm²)", area, area / 100f)}"
+                                    } else {
+                                        "Screen Caliper Area: ${String.format(Locale.US, "%.1f mm²", area)}"
+                                    }
+                                }
+                                else -> null
+                            }
+                            if (bannerText != null) {
+                                Text(
+                                    text = bannerText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Interactive Particle Overlay with Irregular Contours, Manual Touch Correction & Freehand Lasso Tool
                 if (showParticleOverlay && backgroundImageBitmap != null) {
                     val bmp = backgroundImageBitmap
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(isTouchFixActive, detectedParticles, imageRotation, customPixelsPerMm) {
-                                if (!isTouchFixActive) return@pointerInput
+                            .pointerInput(isLassoModeActive, detectedParticles, imageRotation, customPixelsPerMm) {
+                                if (!isLassoModeActive) return@pointerInput
+
+                                detectDragGestures(
+                                    onDragStart = { startOffset ->
+                                        lassoScreenPoints.clear()
+                                        lassoScreenPoints.add(startOffset)
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        val last = lassoScreenPoints.lastOrNull()
+                                        if (last == null || hypot(change.position.x - last.x, change.position.y - last.y) >= 2.5f) {
+                                            lassoScreenPoints.add(change.position)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (bmp != null && bmp.width > 0 && bmp.height > 0 && lassoScreenPoints.size >= 3) {
+                                            val viewWidth = size.width.toFloat()
+                                            val viewHeight = size.height.toFloat()
+                                            val bmpWidth = bmp.width.toFloat()
+                                            val bmpHeight = bmp.height.toFloat()
+
+                                            val rotatedBmpWidth = if (imageRotation % 180f != 0f) bmpHeight else bmpWidth
+                                            val rotatedBmpHeight = if (imageRotation % 180f != 0f) bmpWidth else bmpHeight
+                                            if (rotatedBmpWidth > 0f && rotatedBmpHeight > 0f) {
+                                                val scale = min(viewWidth / rotatedBmpWidth, viewHeight / rotatedBmpHeight)
+                                                val rotRad = Math.toRadians(imageRotation.toDouble())
+                                                val cosRot = cos(rotRad).toFloat()
+                                                val sinRot = sin(rotRad).toFloat()
+
+                                                // Map screen lasso points to bitmap pixel coordinates
+                                                val lassoBitmapPoints = lassoScreenPoints.map { pt ->
+                                                    val rx = (pt.x - viewWidth / 2f) / scale
+                                                    val ry = (pt.y - viewHeight / 2f) / scale
+                                                    val dx0 = rx * cosRot + ry * sinRot
+                                                    val dy0 = -rx * sinRot + ry * cosRot
+                                                    Offset(
+                                                        x = (dx0 + bmpWidth / 2f).coerceIn(0f, bmpWidth),
+                                                        y = (dy0 + bmpHeight / 2f).coerceIn(0f, bmpHeight)
+                                                    )
+                                                }
+
+                                                val ppu = customPixelsPerMm ?: 1f
+                                                val newId = (detectedParticles.maxOfOrNull { it.id } ?: 0) + 1
+                                                val lassoParticle = ParticleAnalyzer.createParticleFromLasso(
+                                                    lassoBitmapPoints = lassoBitmapPoints,
+                                                    nextId = newId,
+                                                    pixelsPerUnit = ppu
+                                                )
+                                                if (lassoParticle != null) {
+                                                    detectedParticles = detectedParticles + lassoParticle
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                            }
+                                        }
+                                        lassoScreenPoints.clear()
+                                    },
+                                    onDragCancel = {
+                                        lassoScreenPoints.clear()
+                                    }
+                                )
+                            }
+                            .pointerInput(isTouchFixActive, isLassoModeActive, detectedParticles, imageRotation, customPixelsPerMm) {
+                                if (!isTouchFixActive || isLassoModeActive) return@pointerInput
 
                                 detectTapGestures { tapOffset ->
                                     if (bmp == null || bmp.width <= 0 || bmp.height <= 0) return@detectTapGestures
@@ -673,11 +913,11 @@ fun DigitalRulerScreen(
                                     }
 
                                     if (closestParticle != null) {
-                                        // Tap on existing green circle -> Remove that false-positive particle and recalculate stats
+                                        // Tap on existing particle contour -> Remove that false-positive particle and recalculate stats
                                         detectedParticles = detectedParticles.filter { it.id != closestParticle.id }
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     } else {
-                                        // 2. Tap on empty spot -> Add a new particle circle using current average radius
+                                        // 2. Tap on empty spot -> Add a new particle using current average radius
                                         val rx = (tapOffset.x - viewWidth / 2f) / scale
                                         val ry = (tapOffset.y - viewHeight / 2f) / scale
                                         val dx0 = rx * cosRot + ry * sinRot
@@ -726,6 +966,17 @@ fun DigitalRulerScreen(
                         val cosRot = cos(rotRad).toFloat()
                         val sinRot = sin(rotRad).toFloat()
 
+                        fun bmpToScreen(bx: Float, by: Float): Offset {
+                            val dx0 = bx - bmpWidth / 2f
+                            val dy0 = by - bmpHeight / 2f
+                            val rx = dx0 * cosRot - dy0 * sinRot
+                            val ry = dx0 * sinRot + dy0 * cosRot
+                            return Offset(
+                                x = rx * scale + viewWidth / 2f,
+                                y = ry * scale + viewHeight / 2f
+                            )
+                        }
+
                         val textPaint = android.graphics.Paint().apply {
                             color = android.graphics.Color.WHITE
                             textSize = 26f
@@ -734,32 +985,54 @@ fun DigitalRulerScreen(
                         }
 
                         detectedParticles.forEach { particle ->
-                            val dx0 = particle.x - bmpWidth / 2f
-                            val dy0 = particle.y - bmpHeight / 2f
-                            val rx = dx0 * cosRot - dy0 * sinRot
-                            val ry = dx0 * sinRot + dy0 * cosRot
-                            val screenX = (rx * scale + viewWidth / 2f)
-                            val screenY = (ry * scale + viewHeight / 2f)
+                            val centerScreen = bmpToScreen(particle.x, particle.y)
                             val screenRadius = particle.radiusPx * scale
 
-                            val circleColor = if (particle.isManual) Color(0xFF00E5FF) else Color(0xFF00E676)
+                            val outlineColor = if (particle.isManual) Color(0xFF00E5FF) else Color(0xFF00E676)
                             val centerColor = if (particle.isManual) Color(0xFFFF5252) else Color(0xFFFFD600)
 
-                            // Thin neon boundary circle
-                            drawCircle(
-                                color = circleColor,
-                                center = Offset(screenX, screenY),
-                                radius = screenRadius,
-                                style = Stroke(
-                                    width = 2.dp.toPx(),
-                                    pathEffect = if (particle.isManual) PathEffect.dashPathEffect(floatArrayOf(12f, 6f), 0f) else null
+                            // Draw exact irregular OpenCV contour outline if available, otherwise fallback to circle
+                            if (particle.contourPoints.size >= 3) {
+                                val contourPath = Path().apply {
+                                    val firstPt = bmpToScreen(particle.contourPoints[0].x, particle.contourPoints[0].y)
+                                    moveTo(firstPt.x, firstPt.y)
+                                    for (i in 1 until particle.contourPoints.size) {
+                                        val pt = bmpToScreen(particle.contourPoints[i].x, particle.contourPoints[i].y)
+                                        lineTo(pt.x, pt.y)
+                                    }
+                                    close()
+                                }
+                                drawPath(
+                                    path = contourPath,
+                                    color = outlineColor.copy(alpha = 0.16f),
+                                    style = Fill
                                 )
-                            )
+                                drawPath(
+                                    path = contourPath,
+                                    color = outlineColor,
+                                    style = Stroke(
+                                        width = 2.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                        pathEffect = if (particle.isManual) PathEffect.dashPathEffect(floatArrayOf(12f, 6f), 0f) else null
+                                    )
+                                )
+                            } else {
+                                drawCircle(
+                                    color = outlineColor,
+                                    center = centerScreen,
+                                    radius = screenRadius,
+                                    style = Stroke(
+                                        width = 2.dp.toPx(),
+                                        pathEffect = if (particle.isManual) PathEffect.dashPathEffect(floatArrayOf(12f, 6f), 0f) else null
+                                    )
+                                )
+                            }
 
                             // Centroid dot
                             drawCircle(
                                 color = centerColor,
-                                center = Offset(screenX, screenY),
+                                center = centerScreen,
                                 radius = 2.5.dp.toPx()
                             )
 
@@ -767,22 +1040,52 @@ fun DigitalRulerScreen(
                             val labelText = if (particle.isManual) "#${particle.id}M" else "#${particle.id}"
                             drawContext.canvas.nativeCanvas.drawText(
                                 labelText,
-                                screenX + screenRadius + 4f,
-                                screenY + 8f,
+                                centerScreen.x + screenRadius + 4f,
+                                centerScreen.y + 8f,
                                 textPaint
+                            )
+                        }
+
+                        // Draw active Freehand Lasso path while the user is dragging a closed loop
+                        if (isLassoModeActive && lassoScreenPoints.size >= 2) {
+                            val lassoPath = Path().apply {
+                                moveTo(lassoScreenPoints.first().x, lassoScreenPoints.first().y)
+                                for (i in 1 until lassoScreenPoints.size) {
+                                    lineTo(lassoScreenPoints[i].x, lassoScreenPoints[i].y)
+                                }
+                                close()
+                            }
+                            drawPath(
+                                path = lassoPath,
+                                color = Color(0x3300E5FF),
+                                style = Fill
+                            )
+                            drawPath(
+                                path = lassoPath,
+                                color = Color(0xFF00E5FF),
+                                style = Stroke(
+                                    width = 2.5.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f)
+                                )
                             )
                         }
                     }
                 }
 
-                // Floating Banner when Touch Correction is active
-                if (showParticleOverlay && isTouchFixActive) {
+                // Floating Banner when Freehand Lasso or Touch Correction is active
+                if (showParticleOverlay && (isLassoModeActive || isTouchFixActive)) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 10.dp),
                         shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.95f),
+                        color = if (isLassoModeActive) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f)
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.95f)
+                        },
                         shadowElevation = 4.dp
                     ) {
                         Row(
@@ -790,11 +1093,20 @@ fun DigitalRulerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                            Icon(
+                                imageVector = if (isLassoModeActive) Icons.Default.Gesture else Icons.Default.TouchApp,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = if (isLassoModeActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+                            )
                             Text(
-                                text = "Tap green circle to delete • Tap empty spot to add",
+                                text = if (isLassoModeActive) {
+                                    "Freehand Lasso: Draw closed loop around particle"
+                                } else {
+                                    "Tap contour to delete • Tap empty spot to add"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                color = if (isLassoModeActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
                             )
                         }
                     }
@@ -834,6 +1146,23 @@ fun DigitalRulerScreen(
                         icon = { Icon(Icons.Default.Refresh, contentDescription = "Done") },
                         text = { Text("Done / Set Length") },
                         containerColor = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                // Shift / Orthogonal Lock Floating Action Button (snaps line drawing/dragging to 45° increments)
+                FloatingActionButton(
+                    onClick = { isShiftModifierActive = !isShiftModifierActive },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp)
+                        .testTag("fab_shift_orthogonal_snap"),
+                    containerColor = if (isShiftModifierActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (isShiftModifierActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                ) {
+                    Icon(
+                        imageVector = if (isShiftModifierActive) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = if (isShiftModifierActive) "Shift Snap ON (45° Orthogonal Lock)" else "Shift Snap OFF",
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -1137,5 +1466,188 @@ fun ParticleTuningPanel(
                 }
             }
         }
+    }
+}
+
+/**
+ * Converts screen pixel distance to physical millimeters based on hardware display DPI.
+ */
+fun pxToMm(px: Float, xdpi: Float): Float = (px / xdpi) * 25.4f
+
+/**
+ * Converts screen pixel area to physical square millimeters based on hardware display DPI.
+ */
+fun pxAreaToMm2(pxArea: Float, xdpi: Float): Float = pxArea * ((25.4f / xdpi) * (25.4f / xdpi))
+
+/**
+ * Mathematically snaps the line endpoint from [start] to [current] to the nearest 45-degree angle
+ * (horizontal, vertical, or perfect diagonals) while preserving the exact drag distance.
+ *
+ * @param start The fixed start point of the line or opposite handle
+ * @param current The current raw touch position of the dragged endpoint
+ * @return The 45-degree snapped endpoint [Offset]
+ */
+fun calculateSnappedEndPoint(start: Offset, current: Offset): Offset {
+    val distance = hypot(current.x - start.x, current.y - start.y)
+    val rawAngle = atan2(current.y - start.y, current.x - start.x)
+    val snappedAngle = round(rawAngle / (PI / 4.0)) * (PI / 4.0)
+    return Offset(
+        x = start.x + distance * cos(snappedAngle).toFloat(),
+        y = start.y + distance * sin(snappedAngle).toFloat()
+    )
+}
+
+/**
+ * Data model for nanoparticle measurement and statistical export.
+ *
+ * @param id Unique particle identifier
+ * @param center 2D centroid offset in bitmap coordinate space
+ * @param radius Fitted radius in pixel units
+ * @param area Contour area in square pixels
+ * @param diameterNm Scientifically calculated equivalent diameter in nanometers (or calibrated units)
+ * @param areaNm2 Real-world cross-sectional area in square nanometers (or calibrated units squared)
+ * @param contourPoints Irregular boundary vertices in bitmap space (if available from OpenCV contour tracing)
+ */
+data class Particle(
+    val id: Int,
+    val center: Offset,
+    val radius: Float,
+    val area: Float,
+    val diameterNm: Float,
+    val areaNm2: Float,
+    val contourPoints: List<Offset> = emptyList()
+)
+
+/**
+ * Converts a [ParticleRecord] to an export-ready [Particle] using the scale calibration [pixelsPerUnit].
+ */
+fun ParticleRecord.toParticle(pixelsPerUnit: Float = 1f): Particle {
+    val ppu = if (pixelsPerUnit > 0f) pixelsPerUnit else 1f
+    val rInUnits = radiusPx / ppu
+    val aInUnits2 = (PI * rInUnits * rInUnits).toFloat()
+    return Particle(
+        id = id,
+        center = Offset(x, y),
+        radius = radiusPx,
+        area = areaPx,
+        diameterNm = diameterRealWorld,
+        areaNm2 = aInUnits2,
+        contourPoints = contourPoints
+    )
+}
+
+/**
+ * Generates an Excel-compatible CSV string containing individual particle metrics:
+ * ID, Diameter (nm), and Area (nm^2).
+ */
+fun generateCsvData(particles: List<Particle>): String {
+    val sb = StringBuilder()
+    sb.append("Particle ID,Diameter (nm),Area (nm^2)\n")
+    for (p in particles) {
+        sb.append("${p.id},${String.format(Locale.US, "%.2f", p.diameterNm)},${String.format(Locale.US, "%.2f", p.areaNm2)}\n")
+    }
+    return sb.toString()
+}
+
+/**
+ * Generates an annotated high-resolution [Bitmap] copy of [baseBitmap] with green circles/contours,
+ * center dots, and #ID text labels dynamically scaled proportional to image width.
+ */
+fun generateAnnotatedBitmap(
+    baseBitmap: Bitmap,
+    particles: List<Particle>
+): Bitmap {
+    val annotated = Bitmap.createBitmap(baseBitmap.width, baseBitmap.height, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(annotated)
+    canvas.drawBitmap(baseBitmap, 0f, 0f, null)
+
+    val width = baseBitmap.width.toFloat()
+    val height = baseBitmap.height.toFloat()
+    val baseDim = min(width, height)
+    val strokeWidth = max(2f, baseDim / 200f)
+    val dotRadius = max(3f, baseDim / 150f)
+    val textSize = max(14f, baseDim / 35f)
+    val textOffset = textSize * 0.35f
+
+    val contourPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#00E676") // High-contrast green
+        style = android.graphics.Paint.Style.STROKE
+        this.strokeWidth = strokeWidth
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+
+    val dotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#00E5FF") // High-contrast cyan
+        style = android.graphics.Paint.Style.FILL
+    }
+
+    val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        this.textSize = textSize
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        setShadowLayer(4f, 1f, 1f, android.graphics.Color.BLACK)
+    }
+
+    for (p in particles) {
+        if (p.contourPoints.size >= 3) {
+            val path = android.graphics.Path()
+            path.moveTo(p.contourPoints[0].x, p.contourPoints[0].y)
+            for (i in 1 until p.contourPoints.size) {
+                path.lineTo(p.contourPoints[i].x, p.contourPoints[i].y)
+            }
+            path.close()
+            canvas.drawPath(path, contourPaint)
+        } else {
+            canvas.drawCircle(p.center.x, p.center.y, p.radius, contourPaint)
+        }
+
+        // Draw center dot
+        canvas.drawCircle(p.center.x, p.center.y, dotRadius, dotPaint)
+
+        // Draw #ID text label
+        val label = "#${p.id}"
+        canvas.drawText(label, p.center.x + p.radius + 6f, p.center.y + textOffset, textPaint)
+    }
+
+    return annotated
+}
+
+/**
+ * Saves [bitmap] to the device's Pictures gallery using Android's MediaStore API (Android 10+ compatible).
+ */
+fun saveAnnotatedBitmapToGallery(
+    context: Context,
+    bitmap: Bitmap,
+    filenamePrefix: String = "Nanoparticles_Annotated"
+): Boolean {
+    return try {
+        val filename = "${filenamePrefix}_${System.currentTimeMillis()}.png"
+        val resolver = context.contentResolver
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+            ?: return false
+
+        val compressedOk = resolver.openOutputStream(imageUri)?.use { outputStream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+        } ?: false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            contentValues.clear()
+            contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(imageUri, contentValues, null, null)
+        }
+
+        compressedOk
+    } catch (e: Exception) {
+        false
     }
 }

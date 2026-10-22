@@ -55,6 +55,8 @@ class TimelapseForegroundService : LifecycleService() {
         const val EXTRA_LENS_FACING = "extra_lens_facing"
         const val EXTRA_FLASH_ENABLED = "extra_flash_enabled"
         const val EXTRA_FOCUS_MODE = "extra_focus_mode"
+        const val EXTRA_OUTPUT_FPS = "extra_output_fps"
+        const val EXTRA_TIMESTAMP_OVERLAY = "extra_timestamp_overlay"
 
         // Observable state for UI
         private val _currentSessionState = MutableStateFlow<TimelapseSession?>(null)
@@ -70,7 +72,9 @@ class TimelapseForegroundService : LifecycleService() {
             title: String,
             lensFacing: Int = CameraSelector.LENS_FACING_BACK,
             isFlashEnabled: Boolean = false,
-            focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO
+            focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO,
+            outputFps: Int = 30,
+            enableTimestampOverlay: Boolean = true
         ) {
             val intent = Intent(context, TimelapseForegroundService::class.java).apply {
                 action = ACTION_START_SESSION
@@ -80,6 +84,8 @@ class TimelapseForegroundService : LifecycleService() {
                 putExtra(EXTRA_LENS_FACING, lensFacing)
                 putExtra(EXTRA_FLASH_ENABLED, isFlashEnabled)
                 putExtra(EXTRA_FOCUS_MODE, focusMode.name)
+                putExtra(EXTRA_OUTPUT_FPS, outputFps)
+                putExtra(EXTRA_TIMESTAMP_OVERLAY, enableTimestampOverlay)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -171,6 +177,8 @@ class TimelapseForegroundService : LifecycleService() {
         val rawTitle = intent.getStringExtra(EXTRA_SESSION_TITLE)
         val title = if (!rawTitle.isNullOrBlank()) rawTitle else defaultTitle
         val lensFacing = intent.getIntExtra(EXTRA_LENS_FACING, CameraSelector.LENS_FACING_BACK)
+        val outputFps = intent.getIntExtra(EXTRA_OUTPUT_FPS, 30).coerceIn(1, 120)
+        val enableTimestampOverlay = intent.getBooleanExtra(EXTRA_TIMESTAMP_OVERLAY, true)
 
         val totalDurationSeconds = durationMinutes * 60L
         val targetPhotos = (totalDurationSeconds / intervalSeconds).toInt().coerceAtLeast(1)
@@ -192,11 +200,13 @@ class TimelapseForegroundService : LifecycleService() {
             folderPath = sessionFolder.absolutePath,
             createdAt = System.currentTimeMillis(),
             isFlashEnabled = isFlashEnabled,
-            focusMode = focusMode
+            focusMode = focusMode,
+            outputFps = outputFps,
+            enableTimestampOverlay = enableTimestampOverlay
         )
 
         _currentSessionState.value = session
-        Log.i(TAG, "Started new session '${session.id}' in folder: ${sessionFolder.absolutePath} (flash: $isFlashEnabled, focus: $focusMode, max 24h supported)")
+        Log.i(TAG, "Started new session '${session.id}' in folder: ${sessionFolder.absolutePath} (flash: $isFlashEnabled, focus: $focusMode, fps: $outputFps, watermark: $enableTimestampOverlay, max 24h supported)")
 
         // Fault Tolerance: Persist session parameters immediately before any work starts
         TimelapseRecoveryManager.recordSessionStart(this, session)
@@ -228,12 +238,15 @@ class TimelapseForegroundService : LifecycleService() {
 
                     Log.d(TAG, "Starting headless capture for frame #$nextIndex -> ${targetFile.name} (flash: ${session.isFlashEnabled})")
 
+                    // Inside captureHeadlessPhoto's camera capture callback, stampTimeOnBitmap
+                    // is invoked when session.enableTimestampOverlay is true before saving the frame.
                     val result = cameraManager.captureHeadlessPhoto(
                         lifecycleOwner = this@TimelapseForegroundService,
                         lensFacing = session.lensFacing,
                         outputFile = targetFile,
                         isFlashEnabled = session.isFlashEnabled,
-                        focusMode = session.focusMode
+                        focusMode = session.focusMode,
+                        enableTimestampOverlay = session.enableTimestampOverlay
                     )
 
                     if (result.isSuccess) {
@@ -305,11 +318,11 @@ class TimelapseForegroundService : LifecycleService() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             _currentSessionState.value = session.copy(isStitchingVideo = true)
-            Log.d(TAG, "Initiating FFmpegKit stitching for session: ${session.id}")
+            Log.d(TAG, "Initiating video stitching for session: ${session.id} at ${session.outputFps}fps")
             val result = VideoStitcher.stitchImagesToVideo(
                 context = this@TimelapseForegroundService,
                 sessionDir = session.directory,
-                frameRate = 30
+                frameRate = session.outputFps
             )
 
             val updatedSession = _currentSessionState.value?.copy(
@@ -321,7 +334,7 @@ class TimelapseForegroundService : LifecycleService() {
 
             if (result.success && result.outputFile != null) {
                 Log.i(TAG, "Video stitching complete: ${result.outputFile.absolutePath}")
-                showVideoReadyNotification(result.outputFile)
+                showVideoReadyNotification(result.outputFile, session.outputFps)
             } else {
                 Log.e(TAG, "Stitching failed: ${result.logs}")
             }
@@ -395,7 +408,7 @@ class TimelapseForegroundService : LifecycleService() {
             .build()
     }
 
-    private fun showVideoReadyNotification(videoFile: File) {
+    private fun showVideoReadyNotification(videoFile: File, fps: Int = 30) {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -408,7 +421,7 @@ class TimelapseForegroundService : LifecycleService() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS_ID)
             .setContentTitle("Time-Lapse Video Ready")
-            .setContentText("Stitched 30fps MP4 video created successfully (${videoFile.length() / 1024} KB)")
+            .setContentText("Stitched ${fps}fps MP4 video created successfully (${videoFile.length() / 1024} KB)")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setAutoCancel(true)
             .setContentIntent(openPendingIntent)

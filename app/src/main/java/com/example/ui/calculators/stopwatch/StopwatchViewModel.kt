@@ -189,12 +189,17 @@ class StopwatchViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Helper for UI to format time (MM:SS:mm) where mm is hundredths of a second
+    // Helper for UI to format time (MM:SS or HH:MM:SS if it exceeds an hour)
     fun formatTime(millis: Long): String {
-        val m = (millis / 60000)
-        val s = (millis / 1000) % 60
-        val hundredths = (millis % 1000) / 10
-        return String.format(Locale.US, "%02d:%02d:%02d", m, s, hundredths)
+        val totalSeconds = millis / 1000
+        val h = totalSeconds / 3600
+        val m = (totalSeconds % 3600) / 60
+        val s = totalSeconds % 60
+        return if (h > 0) {
+            String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
     }
 
     fun formatTimeSeconds(seconds: Long): String {

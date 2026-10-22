@@ -29,7 +29,9 @@ data class TimelapseSession(
     val errorMessage: String? = null,
     val isStitchingVideo: Boolean = false,
     val isFlashEnabled: Boolean = false,
-    val focusMode: TimelapseFocusMode = TimelapseFocusMode.AUTO
+    val focusMode: TimelapseFocusMode = TimelapseFocusMode.AUTO,
+    val outputFps: Int = 30,
+    val enableTimestampOverlay: Boolean = true
 ) {
     val directory: File
         get() = File(folderPath)

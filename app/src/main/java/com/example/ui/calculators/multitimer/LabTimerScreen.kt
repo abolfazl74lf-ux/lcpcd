@@ -1,9 +1,17 @@
 package com.example.ui.calculators.multitimer
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,14 +25,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +37,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -51,6 +54,24 @@ fun LabTimerScreen(
     val currentTimeMs by viewModel.currentTimeMs.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+
+    // Custom presets state (in seconds), backed by SharedPreferences for persistence across restarts
+    val prefs = remember { context.getSharedPreferences("lab_multi_timer_prefs", Context.MODE_PRIVATE) }
+    val userPresets = remember {
+        mutableStateListOf(60L, 300L, 900L, 1800L).apply {
+            val saved = prefs.getString("user_presets", null)
+            if (saved != null) {
+                val parsed = saved.split(",").mapNotNull { it.trim().toLongOrNull() }
+                clear()
+                addAll(parsed)
+            }
+        }
+    }
+
+    fun persistPresets() {
+        prefs.edit().putString("user_presets", userPresets.joinToString(",")).apply()
+    }
+
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val permissionLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission()
@@ -63,7 +84,7 @@ fun LabTimerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Lab Timers") },
+                title = { Text("Multi-Timer") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -123,6 +144,8 @@ fun LabTimerScreen(
 
     if (showAddDialog) {
         AddTimerDialog(
+            userPresets = userPresets,
+            onPresetsChanged = { persistPresets() },
             onDismiss = { showAddDialog = false },
             onAdd = { title, duration ->
                 viewModel.addTimer(title, duration)
@@ -245,8 +268,11 @@ fun TimerRowItem(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddTimerDialog(
+    userPresets: SnapshotStateList<Long>,
+    onPresetsChanged: () -> Unit = {},
     onDismiss: () -> Unit,
     onAdd: (String, Long) -> Unit
 ) {
@@ -254,18 +280,26 @@ fun AddTimerDialog(
     var hours by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("") }
     var seconds by remember { mutableStateOf("") }
+    var presetToDelete by remember { mutableStateOf<Long?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Text("New Timer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(16.dp))
-                
+    val currentInputTotalSeconds = remember(hours, minutes, seconds) {
+        val h = hours.toLongOrNull() ?: 0L
+        val m = minutes.toLongOrNull() ?: 0L
+        val s = seconds.toLongOrNull() ?: 0L
+        h * 3600 + m * 60 + s
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "New Timer",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -273,19 +307,79 @@ fun AddTimerDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                
+
                 Spacer(modifier = Modifier.height(16.dp))
-                
-                // Quick Presets
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = false, onClick = { minutes = "1"; hours = ""; seconds = "" }, label = { Text("1m") })
-                    FilterChip(selected = false, onClick = { minutes = "5"; hours = ""; seconds = "" }, label = { Text("5m") })
-                    FilterChip(selected = false, onClick = { minutes = "15"; hours = ""; seconds = "" }, label = { Text("15m") })
-                    FilterChip(selected = false, onClick = { minutes = "30"; hours = ""; seconds = "" }, label = { Text("30m") })
-                }
-                
+
+                Text(
+                    text = "Quick Presets (long-press to delete)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
                 Spacer(modifier = Modifier.height(8.dp))
-                
+
+                if (userPresets.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(userPresets, key = { it }) { presetSeconds ->
+                            val isSelected = currentInputTotalSeconds == presetSeconds && presetSeconds > 0L
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .combinedClickable(
+                                        onClick = {
+                                            val h = presetSeconds / 3600
+                                            val m = (presetSeconds % 3600) / 60
+                                            val s = presetSeconds % 60
+                                            hours = if (h > 0) h.toString() else ""
+                                            minutes = if (m > 0) m.toString() else ""
+                                            seconds = if (s > 0) s.toString() else ""
+                                        },
+                                        onLongClick = {
+                                            presetToDelete = presetSeconds
+                                        }
+                                    )
+                            ) {
+                                Text(
+                                    text = formatPresetLabel(presetSeconds),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "No saved presets. Enter a duration below and tap '+ Save as Preset'.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -295,6 +389,7 @@ fun AddTimerDialog(
                         onValueChange = { if (it.length <= 2) hours = it },
                         label = { Text("Hr") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -302,6 +397,7 @@ fun AddTimerDialog(
                         onValueChange = { if (it.length <= 2) minutes = it },
                         label = { Text("Min") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -309,35 +405,94 @@ fun AddTimerDialog(
                         onValueChange = { if (it.length <= 2) seconds = it },
                         label = { Text("Sec") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel")
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            val h = hours.toLongOrNull() ?: 0L
-                            val m = minutes.toLongOrNull() ?: 0L
-                            val s = seconds.toLongOrNull() ?: 0L
-                            val totalMs = (h * 3600 + m * 60 + s) * 1000
-                            if (totalMs > 0) {
-                                onAdd(if (title.isBlank()) "Timer" else title, totalMs)
-                            }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        val h = hours.toLongOrNull() ?: 0L
+                        val m = minutes.toLongOrNull() ?: 0L
+                        val s = seconds.toLongOrNull() ?: 0L
+                        val totalSeconds = h * 3600 + m * 60 + s
+                        if (totalSeconds > 0L && !userPresets.contains(totalSeconds)) {
+                            userPresets.add(totalSeconds)
+                            onPresetsChanged()
                         }
-                    ) {
-                        Text("Add")
-                    }
+                    },
+                    enabled = currentInputTotalSeconds > 0L && !userPresets.contains(currentInputTotalSeconds),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("+ Save as Preset")
                 }
             }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val h = hours.toLongOrNull() ?: 0L
+                    val m = minutes.toLongOrNull() ?: 0L
+                    val s = seconds.toLongOrNull() ?: 0L
+                    val totalMs = (h * 3600 + m * 60 + s) * 1000
+                    if (totalMs > 0) {
+                        onAdd(if (title.isBlank()) "Timer" else title, totalMs)
+                    }
+                },
+                enabled = currentInputTotalSeconds > 0L
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
         }
+    )
+
+    // Confirmation dialog for long-press preset deletion
+    presetToDelete?.let { targetPreset ->
+        AlertDialog(
+            onDismissRequest = { presetToDelete = null },
+            title = { Text("Delete Preset") },
+            text = {
+                Text("Remove the \"${formatPresetLabel(targetPreset)}\" preset from your saved list?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        userPresets.remove(targetPreset)
+                        onPresetsChanged()
+                        presetToDelete = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { presetToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
+}
+
+fun formatPresetLabel(totalSeconds: Long): String {
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    val s = totalSeconds % 60
+    val parts = mutableListOf<String>()
+    if (h > 0) parts.add("${h}h")
+    if (m > 0) parts.add("${m}m")
+    if (s > 0 || parts.isEmpty()) parts.add("${s}s")
+    return parts.joinToString(" ")
 }
 
 fun formatTime(ms: Long): String {

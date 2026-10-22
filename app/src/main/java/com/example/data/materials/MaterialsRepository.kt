@@ -1,5 +1,6 @@
 package com.example.data.materials
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
 class MaterialsRepository(
@@ -28,13 +29,27 @@ class MaterialsRepository(
         if (cleanCas.isBlank()) {
             return Result.failure(IllegalArgumentException("CAS number cannot be empty"))
         }
-        return runCatching {
+        return try {
             val response = api.getCompoundByCas(cleanCas)
             val properties = response.propertyTable?.properties
             if (properties.isNullOrEmpty()) {
-                throw NoSuchElementException("No compound found for CAS $cleanCas")
+                Result.failure(NoSuchElementException("Lookup failed, please fill details manually"))
+            } else {
+                val first = properties.first()
+                if (first.title.isNullOrBlank() &&
+                    first.iupacName.isNullOrBlank() &&
+                    first.parseMolarMass() <= 0.0 &&
+                    first.bestSmiles().isBlank()
+                ) {
+                    Result.failure(NoSuchElementException("Lookup failed, please fill details manually"))
+                } else {
+                    Result.success(first)
+                }
             }
-            properties.first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }

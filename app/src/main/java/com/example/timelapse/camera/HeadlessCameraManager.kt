@@ -1,6 +1,8 @@
 package com.example.timelapse.camera
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Log
 import android.view.Surface
 import androidx.camera.core.Camera
@@ -10,10 +12,12 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.example.timelapse.ui.stampTimeOnBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -38,7 +42,8 @@ class HeadlessCameraManager(private val context: Context) {
         lensFacing: Int = CameraSelector.LENS_FACING_BACK,
         outputFile: File,
         isFlashEnabled: Boolean = false,
-        focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO
+        focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO,
+        enableTimestampOverlay: Boolean = true
     ): Result<File> = withContext(Dispatchers.Main) {
         var cameraProvider: ProcessCameraProvider? = null
         var camera: Camera? = null
@@ -109,6 +114,25 @@ class HeadlessCameraManager(private val context: Context) {
                     mainExecutor,
                     object : ImageCapture.OnImageSavedCallback {
                         override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                            // If Timestamp Overlay (Watermark) is enabled, call stampTimeOnBitmap
+                            // inside the camera capture callback to burn HH:mm onto the frame before saving/stitching.
+                            if (enableTimestampOverlay && outputFile.exists()) {
+                                try {
+                                    val originalBitmap = BitmapFactory.decodeFile(outputFile.absolutePath)
+                                    if (originalBitmap != null) {
+                                        val stampedBitmap = stampTimeOnBitmap(originalBitmap, System.currentTimeMillis())
+                                        FileOutputStream(outputFile).use { fos ->
+                                            stampedBitmap.compress(Bitmap.CompressFormat.JPEG, 95, fos)
+                                        }
+                                        if (stampedBitmap != originalBitmap) {
+                                            originalBitmap.recycle()
+                                        }
+                                        stampedBitmap.recycle()
+                                    }
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Failed to apply timestamp overlay watermark: ${e.message}")
+                                }
+                            }
                             Log.d(TAG, "Headless photo captured successfully: ${outputFile.absolutePath} (size: ${outputFile.length()} bytes)")
                             continuation.resume(outputFile)
                         }

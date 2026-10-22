@@ -86,9 +86,11 @@ class ParticleAnalyzerTest {
         assertTrue("First particle center near 70, was ${sortedByX[0].x}", sortedByX[0].x in 65f..75f)
         assertTrue("Second particle center near 108, was ${sortedByX[1].x}", sortedByX[1].x in 103f..113f)
 
-        // Check real-world diameter (~20 nm)
+        // Check real-world diameter (~20 nm) and irregular contour points
         assertEquals(20f, sortedByX[0].diameterRealWorld, 5f)
         assertEquals(20f, sortedByX[1].diameterRealWorld, 5f)
+        assertTrue("Detected particles must include OpenCV contour outline points", sortedByX[0].contourPoints.size >= 3)
+        assertTrue("Detected particles must include OpenCV contour outline points", sortedByX[1].contourPoints.size >= 3)
     }
 
     @Test
@@ -112,6 +114,29 @@ class ParticleAnalyzerTest {
         )
 
         assertTrue("Noise specks below minRadius must be rejected. Detected: $detected", detected.isEmpty())
+    }
+
+    @Test
+    fun testFreehandLassoEquivalentDiameter() {
+        // Draw a 40x40 square lasso loop around a non-spherical particle (Area = 1600 px^2)
+        val lassoLoop = listOf(
+            androidx.compose.ui.geometry.Offset(100f, 100f),
+            androidx.compose.ui.geometry.Offset(140f, 100f),
+            androidx.compose.ui.geometry.Offset(140f, 140f),
+            androidx.compose.ui.geometry.Offset(100f, 140f)
+        )
+        val particle = ParticleAnalyzer.createParticleFromLasso(
+            lassoBitmapPoints = lassoLoop,
+            nextId = 5,
+            pixelsPerUnit = 2.0f
+        )
+        assertNotNull(particle)
+        assertTrue(particle!!.isManual)
+        assertEquals(4, particle.contourPoints.size)
+        assertEquals(120f, particle.x, 1f)
+        assertEquals(120f, particle.y, 1f)
+        // Equivalent diameter for Area ~ 1600..1680 px^2 at 2 px/nm is ~22.6 nm
+        assertEquals(22.8f, particle.diameterRealWorld, 2.0f)
     }
 
     @Test

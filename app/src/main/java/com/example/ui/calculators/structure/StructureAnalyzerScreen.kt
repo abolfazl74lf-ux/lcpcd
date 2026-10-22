@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,14 +35,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,11 +79,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.PrimaryPurple
+import com.example.ui.theme.TextDark
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.text.SimpleDateFormat
@@ -117,7 +128,8 @@ data class Bond(
     val id: Int,
     val atom1Id: Int,
     val atom2Id: Int,
-    val type: BondType = BondType.SINGLE
+    val type: BondType = BondType.SINGLE,
+    var flipDoubleBond: Boolean = false
 )
 
 enum class ArrowType {
@@ -348,11 +360,14 @@ fun StructureAnalyzerScreen(
     val lassoPoints = remember { mutableStateListOf<Offset>() }
     var isDraggingSelection by remember { mutableStateOf(false) }
 
+    // Two-Screen Flow State: Screen 1 = Saved Structures Archive, Screen 2 = MolSketch Editor
+    var isEditingStructure by remember { mutableStateOf(false) }
+
     // Local Save & Load (Project Library) State
     var showSaveProjectDialog by remember { mutableStateOf(false) }
     var projectNameInput by remember { mutableStateOf("") }
-    var showLibraryDialog by remember { mutableStateOf(false) }
-    var savedProjectsList by remember { mutableStateOf(emptyList<SavedProject>()) }
+    var savedProjectsList by remember { mutableStateOf(getAllSavedProjects(context)) }
+    var showExportMenu by remember { mutableStateOf(false) }
 
     fun mapToCanvas(screenPos: Offset): Offset = (screenPos - pan) / scale
 
@@ -362,6 +377,51 @@ fun StructureAnalyzerScreen(
         }
         undoStack.add(newState)
         historyIndex = undoStack.lastIndex
+    }
+
+    fun resetAndOpenEditor(targetGraph: MoleculeGraphState) {
+        manualCurvePoints.clear()
+        selectedAtomIds = emptySet()
+        selectedBracketIndices = emptySet()
+        selectedArrowIndices = emptySet()
+        lassoPoints.clear()
+        isDraggingSelection = false
+        scale = 1f
+        pan = Offset.Zero
+        undoStack.clear()
+        undoStack.add(targetGraph)
+        historyIndex = 0
+        isEditingStructure = true
+    }
+
+    // Screen 1: Archive Landing Screen ("Saved Structures" / "MolSketch Structure Archive")
+    if (!isEditingStructure) {
+        MolSketchArchiveScreen(
+            savedProjects = savedProjectsList,
+            onBack = onBack,
+            onNewStructure = {
+                resetAndOpenEditor(MoleculeGraphState())
+            },
+            onLoadProject = { project ->
+                val loadedGraph = deserializeGraph(project.jsonGraph)
+                resetAndOpenEditor(loadedGraph)
+                Toast.makeText(
+                    context,
+                    "Loaded '${project.name}'",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDeleteProject = { project ->
+                savedProjectsList = deleteProjectFromStorage(context, project.id)
+            }
+        )
+        return
+    }
+
+    // System Back gesture in Screen 2 returns to Screen 1 (Archive Landing Screen)
+    BackHandler {
+        savedProjectsList = getAllSavedProjects(context)
+        isEditingStructure = false
     }
 
     val canUndo = historyIndex > 0
@@ -381,24 +441,31 @@ fun StructureAnalyzerScreen(
                 title = {
                     Column {
                         Text(
-                            text = "2D Chemical Structure Editor",
+                            text = "MolSketch",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
+                            fontSize = 18.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "100% Offline Native Canvas • 30° Snap & Ring Fusion",
+                            text = "2D Structure Editor",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PrimaryPurple,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    IconButton(
+                        onClick = {
+                            savedProjectsList = getAllSavedProjects(context)
+                            isEditingStructure = false
+                        },
+                        modifier = Modifier.testTag("editor_back_to_archive_btn")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Archive")
                     }
                 },
                 actions = {
@@ -452,38 +519,6 @@ fun StructureAnalyzerScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
                     }
-                    Surface(
-                        onClick = {
-                            if (currentGraph.atoms.isNotEmpty()) {
-                                exportMolFile(context, currentGraph)
-                            }
-                        },
-                        enabled = currentGraph.atoms.isNotEmpty(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (currentGraph.atoms.isNotEmpty()) Color(0xFF4F46E5) else Color(0xFFE2E8F0),
-                        contentColor = if (currentGraph.atoms.isNotEmpty()) Color.White else Color(0xFF94A3B8),
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .height(32.dp)
-                            .testTag("editor_export_mol_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Share,
-                                contentDescription = "Export .mol",
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = ".mol",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
                     IconButton(
                         onClick = {
                             projectNameInput = if (formulaAndWeight.first.isNotEmpty()) {
@@ -498,39 +533,70 @@ fun StructureAnalyzerScreen(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = "Save Project")
                     }
-                    IconButton(
-                        onClick = {
-                            savedProjectsList = getAllSavedProjects(context)
-                            showLibraryDialog = true
-                        },
-                        modifier = Modifier.testTag("editor_open_library_btn")
-                    ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = "My Library")
-                    }
-                    IconButton(
-                        onClick = {
-                            if (hasCanvasContent) {
-                                val bitmap = generateMoleculeBitmap(currentGraph)
-                                val saved = saveBitmapToGallery(context, bitmap)
-                                if (saved) {
-                                    Toast.makeText(
-                                        context,
-                                        "Image saved to Gallery successfully!",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        "Failed to save image to Gallery",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
-                        },
-                        enabled = hasCanvasContent,
-                        modifier = Modifier.testTag("editor_save_png_btn")
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = "Save PNG")
+                    Box {
+                        IconButton(
+                            onClick = { showExportMenu = true },
+                            enabled = hasCanvasContent,
+                            modifier = Modifier.testTag("editor_export_menu_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Export / Share"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showExportMenu,
+                            onDismissRequest = { showExportMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Save High-Res PNG Image") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = null
+                                    )
+                                },
+                                enabled = hasCanvasContent,
+                                onClick = {
+                                    showExportMenu = false
+                                    if (hasCanvasContent) {
+                                        val bitmap = generateMoleculeBitmap(currentGraph)
+                                        val saved = saveBitmapToGallery(context, bitmap)
+                                        if (saved) {
+                                            Toast.makeText(
+                                                context,
+                                                "Image saved to Gallery successfully!",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "Failed to save image to Gallery",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("editor_save_png_btn")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export / Share .mol File (ChemDraw)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = null
+                                    )
+                                },
+                                enabled = currentGraph.atoms.isNotEmpty(),
+                                onClick = {
+                                    showExportMenu = false
+                                    if (currentGraph.atoms.isNotEmpty()) {
+                                        exportMolFile(context, currentGraph)
+                                    }
+                                },
+                                modifier = Modifier.testTag("editor_export_mol_btn")
+                            )
+                        }
                     }
                     IconButton(
                         onClick = {
@@ -1657,123 +1723,341 @@ fun StructureAnalyzerScreen(
                 }
             )
         }
+    }
+}
 
-        // --------------------------------------------------------------------
-        // Load Project Library Dialog (My Library)
-        // --------------------------------------------------------------------
-        if (showLibraryDialog) {
-            val dateFormatter = remember {
-                SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.getDefault())
-            }
-            AlertDialog(
-                onDismissRequest = { showLibraryDialog = false },
+// ============================================================================
+// 2A. Screen 1: MolSketch Saved Structures Archive Screen
+// ============================================================================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MolSketchArchiveScreen(
+    savedProjects: List<SavedProject>,
+    onBack: () -> Unit,
+    onNewStructure: () -> Unit,
+    onLoadProject: (SavedProject) -> Unit,
+    onDeleteProject: (SavedProject) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+
+    val dateFormat = remember {
+        SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault())
+    }
+
+    val filteredProjects = remember(savedProjects, searchQuery) {
+        if (searchQuery.isBlank()) {
+            savedProjects
+        } else {
+            val q = searchQuery.trim().lowercase(Locale.getDefault())
+            savedProjects.filter { it.name.lowercase(Locale.getDefault()).contains(q) }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
                 title = {
-                    Text(
-                        text = "My Structure Library (${savedProjectsList.size})",
-                        fontWeight = FontWeight.Bold
+                    Column {
+                        Text(
+                            text = "Saved Structures",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "MolSketch Structure Archive",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PrimaryPurple
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("molsketch_archive_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onNewStructure,
+                containerColor = PrimaryPurple,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.testTag("molsketch_archive_fab_new")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "New Structure",
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        },
+        containerColor = BackgroundLight
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // 1. Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("molsketch_archive_search_bar"),
+                placeholder = {
+                    Text("Search saved structures by title...")
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
-                text = {
-                    if (savedProjectsList.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No saved projects yet.\nTap the Save icon in the top bar to save your current structure.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    } else {
-                        LazyColumn(
+                    }
+                },
+                shape = RoundedCornerShape(24.dp),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+
+            // 2. Counter Row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Archive,
+                    contentDescription = null,
+                    tint = PrimaryPurple,
+                    modifier = Modifier.size(16.dp)
+                )
+                val countText = if (searchQuery.isBlank()) {
+                    "${savedProjects.size} archived structures"
+                } else {
+                    "${filteredProjects.size} of ${savedProjects.size} matching structures"
+                }
+                Text(
+                    text = countText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // 3. Empty State or List of Saved Structures
+            if (filteredProjects.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(bottom = 64.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 32.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = PrimaryPurple.copy(alpha = 0.08f),
+                            modifier = Modifier.size(64.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.FolderOpen,
+                                    contentDescription = null,
+                                    tint = PrimaryPurple,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (searchQuery.isBlank()) {
+                                "No saved chemical structures"
+                            } else {
+                                "No matching structures found"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TextDark,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            text = if (searchQuery.isBlank()) {
+                                "Draw a 2D chemical structure on the canvas and tap Save to archive it here."
+                            } else {
+                                "Try searching for a different keyword or structure title."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+
+                        if (searchQuery.isBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            FilledTonalButton(
+                                onClick = onNewStructure,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("molsketch_new_structure_btn")
+                            ) {
+                                Text(
+                                    text = "+ New Structure",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .testTag("library_projects_list"),
+                    contentPadding = PaddingValues(bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(filteredProjects, key = { it.id }) { project ->
+                        val formattedDate = remember(project.timestamp) {
+                            dateFormat.format(Date(project.timestamp))
+                        }
+                        val badgeSummary = remember(project.jsonGraph) {
+                            val parsed = deserializeGraph(project.jsonGraph)
+                            val (rawFormula, _) = computeFormulaAndWeight(parsed.atoms, parsed.bonds)
+                            val formulaPart = if (rawFormula.isNotEmpty()) {
+                                "${formatSubscriptFormula(rawFormula)} | "
+                            } else {
+                                ""
+                            }
+                            "$formulaPart${parsed.atoms.size} atoms, ${parsed.bonds.size} bonds"
+                        }
+
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 360.dp)
-                                .testTag("library_projects_list"),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .clickable { onLoadProject(project) }
+                                .testTag("saved_project_item_${project.id}"),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                         ) {
-                            items(savedProjectsList, key = { it.id }) { project ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Surface(
-                                    onClick = {
-                                        val loadedGraph = deserializeGraph(project.jsonGraph)
-                                        manualCurvePoints.clear()
-                                        selectedAtomIds = emptySet()
-                                        selectedBracketIndices = emptySet()
-                                        selectedArrowIndices = emptySet()
-                                        lassoPoints.clear()
-                                        isDraggingSelection = false
-                                        scale = 1f
-                                        pan = Offset.Zero
-                                        pushState(loadedGraph)
-                                        showLibraryDialog = false
-                                        Toast.makeText(
-                                            context,
-                                            "Loaded '${project.name}'",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("saved_project_item_${project.id}")
+                                    color = PrimaryPurple.copy(alpha = 0.12f),
+                                    modifier = Modifier.size(48.dp)
                                 ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Science,
+                                            contentDescription = null,
+                                            tint = PrimaryPurple,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = project.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = project.name,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 14.sp,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = dateFormatter.format(Date(project.timestamp)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                savedProjectsList = deleteProjectFromStorage(context, project.id)
-                                            },
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .testTag("delete_project_btn_${project.id}")
+                                        Text(
+                                            text = formattedDate,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = PrimaryPurple.copy(alpha = 0.12f)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Delete Project",
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(20.dp)
+                                            Text(
+                                                text = badgeSummary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryPurple,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
                                 }
+
+                                IconButton(
+                                    onClick = { onDeleteProject(project) },
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .testTag("delete_project_btn_${project.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Delete structure",
+                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = { showLibraryDialog = false },
-                        modifier = Modifier.testTag("library_close_btn")
-                    ) {
-                        Text("Close")
-                    }
                 }
-            )
+            }
         }
     }
 }
@@ -1867,48 +2151,34 @@ fun DrawScope.drawMolecule(
                 )
             }
             BondType.DOUBLE -> {
-                if (isRingBond) {
-                    // Asymmetric Ring Double Bond:
-                    // 1. Primary line along polygon edge (start -> end)
-                    drawLine(
-                        color = bondColor,
-                        start = start,
-                        end = end,
-                        strokeWidth = 5f,
-                        cap = StrokeCap.Round
-                    )
-                    // 2. Inner line offset by n * 8f and shortened at unlabeled ends
-                    val shorten1 = if (a1HasLabel) 0f else min(12f, trimmedLength * 0.2f)
-                    val shorten2 = if (a2HasLabel) 0f else min(12f, trimmedLength * 0.2f)
-                    val s1 = start + u * shorten1 + n * 8f
-                    val s2 = end - u * shorten2 + n * 8f
-                    drawLine(
-                        color = bondColor,
-                        start = s1,
-                        end = s2,
-                        strokeWidth = 5f,
-                        cap = StrokeCap.Round
-                    )
-                } else {
-                    // Symmetric Acyclic / Exocyclic Double Bond (e.g. =CH2, C=O, open chain C=C):
-                    // Two parallel lines of equal length offset by +n * 4.5f and -n * 4.5f
-                    drawLine(
-                        color = bondColor,
-                        start = start + n * 4.5f,
-                        end = end + n * 4.5f,
-                        strokeWidth = 5f,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = bondColor,
-                        start = start - n * 4.5f,
-                        end = end - n * 4.5f,
-                        strokeWidth = 5f,
-                        cap = StrokeCap.Round
-                    )
-                }
+                // Asymmetric Drawing for ALL Double Bonds (both in rings and aliphatic chains):
+                // 1. Primary line directly from p1 to p2 (respecting label text trimming: start -> end)
+                // This ensures adjacent single bonds connect seamlessly to the exact same vertices.
+                drawLine(
+                    color = bondColor,
+                    start = start,
+                    end = end,
+                    strokeWidth = 5f,
+                    cap = StrokeCap.Round
+                )
+                // 2. Second (pi) line offset by normal vector (+n * 14f, or -n * 14f if flipDoubleBond is true)
+                // and shortened by 16f at both ends
+                val doubleBondOffset = 14f
+                val normalOffset = if (bond.flipDoubleBond) -n * doubleBondOffset else n * doubleBondOffset
+                val shorten1 = if (a1HasLabel) 0f else min(16f, trimmedLength * 0.25f)
+                val shorten2 = if (a2HasLabel) 0f else min(16f, trimmedLength * 0.25f)
+                val s1 = start + u * shorten1 + normalOffset
+                val s2 = end - u * shorten2 + normalOffset
+                drawLine(
+                    color = bondColor,
+                    start = s1,
+                    end = s2,
+                    strokeWidth = 5f,
+                    cap = StrokeCap.Round
+                )
             }
             BondType.TRIPLE -> {
+                val tripleBondOffset = 13f
                 // Center line start -> end
                 drawLine(
                     color = bondColor,
@@ -1917,18 +2187,18 @@ fun DrawScope.drawMolecule(
                     strokeWidth = 5f,
                     cap = StrokeCap.Round
                 )
-                // Two parallel lines at +n * 10f and -n * 10f
+                // Two parallel lines at +n * 13f and -n * 13f
                 drawLine(
                     color = bondColor,
-                    start = start + n * 10f,
-                    end = end + n * 10f,
+                    start = start + n * tripleBondOffset,
+                    end = end + n * tripleBondOffset,
                     strokeWidth = 5f,
                     cap = StrokeCap.Round
                 )
                 drawLine(
                     color = bondColor,
-                    start = start - n * 10f,
-                    end = end - n * 10f,
+                    start = start - n * tripleBondOffset,
+                    end = end - n * tripleBondOffset,
                     strokeWidth = 5f,
                     cap = StrokeCap.Round
                 )
@@ -1964,6 +2234,7 @@ fun DrawScope.drawMolecule(
                 }
             }
             BondType.DELOCALIZED -> {
+                val delocalizedBondOffset = 13f
                 // 1. Standard solid line from p1 (start) to p2 (end)
                 drawLine(
                     color = bondColor,
@@ -1972,13 +2243,13 @@ fun DrawScope.drawMolecule(
                     strokeWidth = 5f,
                     cap = StrokeCap.Round
                 )
-                // 2. Parallel dashed line offset by n * 8f
-                val shorten1 = if (isRingBond && !a1HasLabel) min(10f, trimmedLength * 0.16f) else 0f
-                val shorten2 = if (isRingBond && !a2HasLabel) min(10f, trimmedLength * 0.16f) else 0f
+                // 2. Parallel dashed line offset by n * 13f
+                val shorten1 = if (isRingBond && !a1HasLabel) min(14f, trimmedLength * 0.22f) else 0f
+                val shorten2 = if (isRingBond && !a2HasLabel) min(14f, trimmedLength * 0.22f) else 0f
                 drawLine(
                     color = bondColor,
-                    start = start + u * shorten1 + n * 8f,
-                    end = end - u * shorten2 + n * 8f,
+                    start = start + u * shorten1 + n * delocalizedBondOffset,
+                    end = end - u * shorten2 + n * delocalizedBondOffset,
                     strokeWidth = 4.5f,
                     cap = StrokeCap.Round,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
@@ -2754,43 +3025,46 @@ fun generateMolFile(graph: MolecularGraph): String {
     val sb = StringBuilder()
 
     // 1. Header Block (3 lines)
-    sb.appendLine("NativeAndroidEditor")
-    sb.appendLine("  2D")
-    sb.appendLine("")
+    sb.append("NativeAndroidEditor\n")
+    sb.append("  2D\n")
+    sb.append("\n")
 
+    val atoms = graph.atoms
     // Map atom IDs to 1-based Molfile indices
-    val atomIndexMap = graph.atoms.mapIndexed { index, atom -> atom.id to (index + 1) }.toMap()
-    val validBonds = graph.bonds.filter { bond ->
+    val atomIndexMap = atoms.mapIndexed { index, atom -> atom.id to (index + 1) }.toMap()
+    val bonds = graph.bonds.filter { bond ->
         atomIndexMap.containsKey(bond.atom1Id) && atomIndexMap.containsKey(bond.atom2Id)
     }
 
-    // 2. Counts Line (%3d for atom count and bond count)
-    sb.appendLine(
+    // 2. Counts Line Formatting
+    sb.append(
         String.format(
             Locale.US,
-            "%3d%3d  0  0  0  0  0  0  0  0999 V2000",
-            graph.atoms.size,
-            validBonds.size
+            "%3d%3d  0  0  0  0  0  0  0  0999 V2000\n",
+            atoms.size,
+            bonds.size
         )
     )
 
     // 3. Atom Block (Pixels -> Angstroms, Y-axis inverted)
     val scale = 1.54f / BOND_LENGTH
-    for (atom in graph.atoms) {
-        val xAngstrom = atom.position.x * scale
-        val yAngstrom = -atom.position.y * scale
-        val zAngstrom = 0.0f
+    for (atom in atoms) {
+        val x = atom.position.x * scale
+        val y = -atom.position.y * scale
+        val z = 0.0f
 
-        // Normalize element symbol to fit 3-character V2000 field
-        val rawElement = atom.element.trim().ifEmpty { "C" }
-        val elementSymbol = when {
-            rawElement == "HO" -> "O"
-            rawElement.length <= 3 -> rawElement
-            else -> rawElement.take(3)
+        // Element Symbol Sanitization: extract standard base chemical element (e.g., "NH2" -> "N", "OH" -> "O", "CH3" -> "C", "Cl" -> "Cl")
+        val alphaOnly = atom.element.replace(Regex("[^a-zA-Z]"), "").take(3)
+        val baseElement = when (alphaOnly) {
+            "HO" -> "O"
+            "HS" -> "S"
+            "HN" -> "N"
+            else -> Regex("^[A-Z][a-z]?").find(alphaOnly)?.value
+                ?: alphaOnly.replaceFirstChar { it.uppercase() }.take(3).ifEmpty { "C" }
         }
 
         // V2000 Charge Mapping: 0=0, +1=3, +2=2, +3=1, -1=5, -2=6, -3=7
-        val molCharge = when (atom.charge) {
+        val chargeMap = when (atom.charge) {
             0 -> 0
             1 -> 3
             2 -> 2
@@ -2801,26 +3075,25 @@ fun generateMolFile(graph: MolecularGraph): String {
             else -> 0
         }
 
-        sb.appendLine(
+        sb.append(
             String.format(
                 Locale.US,
-                "%10.4f%10.4f%10.4f %-3s%2d%3d  0  0  0  0  0  0  0  0  0  0",
-                xAngstrom,
-                yAngstrom,
-                zAngstrom,
-                elementSymbol,
-                0,
-                molCharge
+                "%10.4f%10.4f%10.4f %-3s 0%3d  0  0  0  0  0  0  0  0  0  0\n",
+                x,
+                y,
+                z,
+                baseElement,
+                chargeMap
             )
         )
     }
 
     // 4. Bond Block (1-based atom indices, bond type, and bond stereo)
-    for (bond in validBonds) {
-        val atom1Index = atomIndexMap[bond.atom1Id] ?: continue
-        val atom2Index = atomIndexMap[bond.atom2Id] ?: continue
+    for (bond in bonds) {
+        val a1 = atomIndexMap[bond.atom1Id] ?: continue
+        val a2 = atomIndexMap[bond.atom2Id] ?: continue
 
-        val bondTypeCode = when (bond.type) {
+        val bondType = when (bond.type) {
             BondType.SINGLE -> 1
             BondType.DOUBLE -> 2
             BondType.TRIPLE -> 3
@@ -2830,26 +3103,26 @@ fun generateMolFile(graph: MolecularGraph): String {
             BondType.WEDGE_DOWN -> 1
         }
 
-        val bondStereoCode = when (bond.type) {
+        val stereo = when (bond.type) {
             BondType.WEDGE_UP -> 1
             BondType.WEDGE_DOWN -> 6
             else -> 0
         }
 
-        sb.appendLine(
+        sb.append(
             String.format(
                 Locale.US,
-                "%3d%3d%3d%3d  0  0  0",
-                atom1Index,
-                atom2Index,
-                bondTypeCode,
-                bondStereoCode
+                "%3d%3d%3d%3d  0  0  0\n",
+                a1,
+                a2,
+                bondType,
+                stereo
             )
         )
     }
 
     // 5. Terminate with M  END
-    sb.append("M  END")
+    sb.append("M  END\n")
     return sb.toString()
 }
 
@@ -2907,7 +3180,8 @@ private data class SerializedBondDto(
     val id: Int = 1,
     val atom1Id: Int = 1,
     val atom2Id: Int = 2,
-    val type: String = BondType.SINGLE.name
+    val type: String = BondType.SINGLE.name,
+    val flipDoubleBond: Boolean = false
 )
 
 private data class SerializedArrowDto(
@@ -2969,7 +3243,8 @@ fun serializeGraph(graph: MolecularGraph): String {
                 id = bond.id,
                 atom1Id = bond.atom1Id,
                 atom2Id = bond.atom2Id,
-                type = bond.type.name
+                type = bond.type.name,
+                flipDoubleBond = bond.flipDoubleBond
             )
         },
         arrows = graph.arrows.map { arrow ->
@@ -3030,7 +3305,8 @@ fun deserializeGraph(json: String): MolecularGraph {
                 id = b.id,
                 atom1Id = b.atom1Id,
                 atom2Id = b.atom2Id,
-                type = parsedType
+                type = parsedType,
+                flipDoubleBond = b.flipDoubleBond
             )
         }
         val arrows = (dto.arrows ?: emptyList()).map { ar ->
@@ -3479,7 +3755,15 @@ private fun handleCanvasTap(
                                         b.copy(type = desiredBondType)
                                     }
                                 }
-                                Tool.BOND_SINGLE, Tool.BOND_DOUBLE -> {
+                                Tool.BOND_DOUBLE -> {
+                                    if (b.type == BondType.DOUBLE) {
+                                        // Tap existing DOUBLE bond with BOND_DOUBLE tool: toggle flipDoubleBond
+                                        b.copy(flipDoubleBond = !b.flipDoubleBond)
+                                    } else {
+                                        b.copy(type = BondType.DOUBLE, flipDoubleBond = false)
+                                    }
+                                }
+                                Tool.BOND_SINGLE -> {
                                     val nextType = if (b.type == BondType.SINGLE) BondType.DOUBLE else BondType.SINGLE
                                     b.copy(type = nextType)
                                 }

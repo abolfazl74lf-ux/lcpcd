@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -46,6 +47,15 @@
             android:name=".timelapse.service.TimelapseForegroundService"
             android:exported="false"
             android:foregroundServiceType="camera" />
+
+        <service
+            android:name=".ui.calculators.luxmeter.LuxLoggerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="continuous_ambient_light_sensor_logging" />
+        </service>
 
         <receiver
             android:name=".timelapse.receiver.TimelapseAlarmReceiver"

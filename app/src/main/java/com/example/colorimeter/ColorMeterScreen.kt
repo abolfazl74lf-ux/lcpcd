@@ -146,10 +146,18 @@ fun ColorMeterScreen(
         }
     }
 
+    // Re-apply software normalization whenever calibration settings or latestRawColor change
+    val latestRaw by viewModel.latestRawColor.collectAsStateWithLifecycle()
+    LaunchedEffect(calibration, latestRaw) {
+        if (latestRaw != null) {
+            colorResult = viewModel.applyNormalizationIfEnabled(latestRaw!!)
+        }
+    }
+
     // Re-extract color from bitmap when in image mode whenever parameters change
-    LaunchedEffect(selectedTabIndex, loadedBitmap, activeRoi, zoomScale, panOffset, viewportWidth, viewportHeight) {
+    LaunchedEffect(selectedTabIndex, loadedBitmap, activeRoi, zoomScale, panOffset, viewportWidth, viewportHeight, calibration) {
         if (selectedTabIndex == 1 && loadedBitmap != null && viewportWidth > 0f && viewportHeight > 0f) {
-            colorResult = BitmapRoiColorExtractor.extractColor(
+            val raw = BitmapRoiColorExtractor.extractColor(
                 bitmap = loadedBitmap!!,
                 roi = activeRoi,
                 viewportWidth = viewportWidth,
@@ -157,6 +165,10 @@ fun ColorMeterScreen(
                 zoomScale = zoomScale,
                 panOffset = panOffset
             )
+            if (raw != null) {
+                viewModel.updateLatestRawColor(raw)
+                colorResult = viewModel.applyNormalizationIfEnabled(raw)
+            }
         }
     }
 
@@ -327,7 +339,7 @@ fun ColorMeterScreen(
                         onRoiUpdated = { newRoi ->
                             viewModel.updateRoi(newRoi)
                             if (selectedTabIndex == 1 && loadedBitmap != null && viewportWidth > 0f && viewportHeight > 0f) {
-                                colorResult = BitmapRoiColorExtractor.extractColor(
+                                val raw = BitmapRoiColorExtractor.extractColor(
                                     bitmap = loadedBitmap!!,
                                     roi = newRoi,
                                     viewportWidth = viewportWidth,
@@ -335,6 +347,10 @@ fun ColorMeterScreen(
                                     zoomScale = zoomScale,
                                     panOffset = panOffset
                                 )
+                                if (raw != null) {
+                                    viewModel.updateLatestRawColor(raw)
+                                    colorResult = viewModel.applyNormalizationIfEnabled(raw)
+                                }
                             }
                         },
                         bitmap = activeBitmap,
@@ -353,7 +369,7 @@ fun ColorMeterScreen(
                     onRoiUpdated = { newRoi ->
                         viewModel.updateRoi(newRoi)
                         if (selectedTabIndex == 1 && loadedBitmap != null && viewportWidth > 0f && viewportHeight > 0f) {
-                            colorResult = BitmapRoiColorExtractor.extractColor(
+                            val raw = BitmapRoiColorExtractor.extractColor(
                                 bitmap = loadedBitmap!!,
                                 roi = newRoi,
                                 viewportWidth = viewportWidth,
@@ -361,6 +377,10 @@ fun ColorMeterScreen(
                                 zoomScale = zoomScale,
                                 panOffset = panOffset
                             )
+                            if (raw != null) {
+                                viewModel.updateLatestRawColor(raw)
+                                colorResult = viewModel.applyNormalizationIfEnabled(raw)
+                            }
                         }
                     },
                     modifier = Modifier

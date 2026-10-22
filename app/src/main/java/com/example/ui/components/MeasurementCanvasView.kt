@@ -10,6 +10,9 @@ import android.graphics.PointF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import androidx.compose.ui.geometry.Offset
+import com.example.ui.calculators.ruler.calculateSnappedEndPoint
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -47,6 +50,20 @@ class MeasurementCanvasView @JvmOverloads constructor(
             field = value
             if (value && isLineDrawn) {
                 lockedAngle = kotlin.math.atan2((currentY - startY).toDouble(), (currentX - startX).toDouble()).toFloat()
+            }
+            invalidate()
+        }
+
+    var isShiftModifierActive: Boolean = false
+        set(value) {
+            field = value
+            if (value && hasLine && isLineDrawn) {
+                val snapped = calculateSnappedEndPoint(
+                    start = Offset(startX, startY),
+                    current = Offset(currentX, currentY)
+                )
+                currentX = snapped.x
+                currentY = snapped.y
             }
             invalidate()
         }
@@ -351,10 +368,26 @@ class MeasurementCanvasView @JvmOverloads constructor(
                 if (isDrawing) {
                     if (currentMode == MeasurementMode.LINE || currentMode == MeasurementMode.CALIBRATE) {
                         if (isDraggingStart) {
-                            startX = event.x
-                            startY = event.y
+                            if (isShiftModifierActive) {
+                                val snapped = calculateSnappedEndPoint(
+                                    start = Offset(currentX, currentY),
+                                    current = Offset(event.x, event.y)
+                                )
+                                startX = snapped.x
+                                startY = snapped.y
+                            } else {
+                                startX = event.x
+                                startY = event.y
+                            }
                         } else if (isDraggingEnd) {
-                            if (isAxisLocked) {
+                            if (isShiftModifierActive) {
+                                val snapped = calculateSnappedEndPoint(
+                                    start = Offset(startX, startY),
+                                    current = Offset(event.x, event.y)
+                                )
+                                currentX = snapped.x
+                                currentY = snapped.y
+                            } else if (isAxisLocked) {
                                 val dx = event.x - startX
                                 val dy = event.y - startY
                                 val dirX = kotlin.math.cos(lockedAngle.toDouble()).toFloat()
@@ -553,6 +586,13 @@ class MeasurementCanvasView @JvmOverloads constructor(
                 canvas.drawCircle(startX, startY, 35f, lockPaint)
             }
 
+            if (isShiftModifierActive) {
+                // Draw 45-degree Shift lock halo indicator around both handles
+                val shiftPaint = Paint(linePaint).apply { color = Color.parseColor("#2196F3"); strokeWidth = 10f }
+                canvas.drawCircle(startX, startY, 35f, shiftPaint)
+                canvas.drawCircle(currentX, currentY, 35f, shiftPaint)
+            }
+
             // Outer white outline / inner fill
             canvas.drawCircle(startX, startY, 25f, if (isDraggingStart) activeMarkerPaint else markerPaint)
             canvas.drawCircle(startX, startY, 25f, currentLinePaint) // Optional border
@@ -560,13 +600,28 @@ class MeasurementCanvasView @JvmOverloads constructor(
             canvas.drawCircle(currentX, currentY, 25f, currentLinePaint) // Optional border
 
             if (currentMode == MeasurementMode.LINE) {
-                val lengthInUnit = pixelDistanceToUnit(pixelDistance)
-                onMeasurementUpdated?.invoke(lengthInUnit, null)
+                val isImageLoaded = backgroundImage != null
+                val xdpi = resources.displayMetrics.xdpi
+                fun pxToMm(px: Float): Float = (px / xdpi) * 25.4f
+
+                val measurementText: String
+                if (isImageLoaded) {
+                    val lengthInUnit = pixelDistanceToUnit(pixelDistance)
+                    onMeasurementUpdated?.invoke(lengthInUnit, null)
+                    measurementText = String.format(Locale.US, "%.1f %s", lengthInUnit, measurementUnit.ifEmpty { "nm" })
+                } else {
+                    val mm = pxToMm(pixelDistance)
+                    onMeasurementUpdated?.invoke(mm, null)
+                    measurementText = if (mm >= 10f) {
+                        String.format(Locale.US, "%.1f mm (%.2f cm)", mm, mm / 10f)
+                    } else {
+                        String.format(Locale.US, "%.1f mm", mm)
+                    }
+                }
 
                 // Calculate midpoint for text
                 val midX = startX + dx / 2
                 val midY = startY + dy / 2
-                val measurementText = String.format("%.1f %s", lengthInUnit, measurementUnit)
 
                 // Text background metrics for precise centering and readability
                 val textWidth = textPaint.measureText(measurementText)
@@ -614,14 +669,39 @@ class MeasurementCanvasView @JvmOverloads constructor(
             canvas.drawCircle(handleX, handleY, 25f, if (isDraggingRadius) activeMarkerPaint else markerPaint)
             canvas.drawCircle(handleX, handleY, 25f, linePaint) // Optional border
 
-            // Real-world conversion
-            val radiusUnit = pixelDistanceToUnit(circleRadius)
-            val areaUnit2 = (Math.PI * radiusUnit * radiusUnit).toFloat()
-            
-            onMeasurementUpdated?.invoke(null, areaUnit2)
+            val isImageLoaded = backgroundImage != null
+            val xdpi = resources.displayMetrics.xdpi
+            fun pxToMm(px: Float): Float = (px / xdpi) * 25.4f
 
-            val textLine1 = String.format("Radius: %.1f %s", radiusUnit, measurementUnit)
-            val textLine2 = String.format("Area: %.1f %s²", areaUnit2, measurementUnit)
+            val textLine1: String
+            val textLine2: String
+
+            if (isImageLoaded) {
+                // Mode A: Real-world conversion using calibration
+                val radiusUnit = pixelDistanceToUnit(circleRadius)
+                val areaUnit2 = (Math.PI * radiusUnit * radiusUnit).toFloat()
+                onMeasurementUpdated?.invoke(null, areaUnit2)
+
+                textLine1 = String.format(Locale.US, "Radius: %.1f %s", radiusUnit, measurementUnit.ifEmpty { "nm" })
+                textLine2 = String.format(Locale.US, "Area: %.1f %s²", areaUnit2, measurementUnit.ifEmpty { "nm" })
+            } else {
+                // Mode B: Blank Canvas / Physical Ruler using device DPI
+                val radiusMm = pxToMm(circleRadius)
+                val areaMm2 = (Math.PI * radiusMm * radiusMm).toFloat()
+                onMeasurementUpdated?.invoke(null, areaMm2)
+
+                textLine1 = if (radiusMm >= 10f) {
+                    String.format(Locale.US, "Radius: %.1f mm (%.2f cm)", radiusMm, radiusMm / 10f)
+                } else {
+                    String.format(Locale.US, "Radius: %.1f mm", radiusMm)
+                }
+
+                textLine2 = if (areaMm2 >= 100f) {
+                    String.format(Locale.US, "Area: %.1f mm² (%.2f cm²)", areaMm2, areaMm2 / 100f)
+                } else {
+                    String.format(Locale.US, "Area: %.1f mm²", areaMm2)
+                }
+            }
 
             val fontMetrics = textPaint.fontMetrics
             val textHeight = fontMetrics.bottom - fontMetrics.top

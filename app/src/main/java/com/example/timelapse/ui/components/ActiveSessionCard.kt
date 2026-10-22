@@ -163,7 +163,7 @@ fun ActiveSessionCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     val remainingMinutes = (session.estimatedRemainingSeconds / 60).coerceAtLeast(0)
-                    val estimatedVideoSec = String.format(Locale.US, "%.1fs", session.capturedCount / 30f)
+                    val estimatedVideoSec = String.format(Locale.US, "%.1fs", session.capturedCount.toFloat() / session.outputFps.coerceAtLeast(1).toFloat())
                     Text(
                         text = "Time Remaining: ~${remainingMinutes} min",
                         style = MaterialTheme.typography.bodyMedium,
@@ -172,7 +172,7 @@ fun ActiveSessionCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "30fps Video: $estimatedVideoSec generated",
+                        text = "${session.outputFps}fps Video: $estimatedVideoSec generated",
                         style = MaterialTheme.typography.bodySmall,
                         color = CyanPrimary
                     )

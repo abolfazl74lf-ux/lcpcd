@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
@@ -94,6 +95,9 @@ fun TimelapseScreen(
     }
 
     var showFramingPreview by remember { mutableStateOf(false) }
+    var manualFocusDistance by remember { mutableStateOf(0.5f) }
+    var selectedFps by remember { mutableIntStateOf(30) }
+    var enableTimestampOverlay by remember { mutableStateOf(true) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var sessionToDelete by remember { mutableStateOf<TimelapseSession?>(null) }
 
@@ -357,13 +361,15 @@ fun TimelapseScreen(
                     ActiveSessionCard(
                         session = activeSession!!,
                         onStopSession = { viewModel.stopTimelapseSession() },
-                        onStitchVideo = { viewModel.stitchVideoForSession(activeSession!!) },
+                        onStitchVideo = { viewModel.stitchVideoForSession(activeSession!!, selectedFps) },
                         onToggleBlackout = { viewModel.toggleBlackoutMode() }
                     )
                 }
             } else {
                 // Live Viewfinder / Framing Preview Box (Optional framing check)
                 item {
+                    var previewCamera by remember { mutableStateOf<Camera?>(null) }
+
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
@@ -400,14 +406,13 @@ fun TimelapseScreen(
 
                             if (showFramingPreview && hasCameraPermission) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                var previewCamera by remember { mutableStateOf<Camera?>(null) }
 
-                                LaunchedEffect(config.focusMode, previewCamera) {
+                                LaunchedEffect(manualFocusDistance, previewCamera) {
                                     previewCamera?.let { cam ->
-                                        CameraFocusHelper.applyFocusMode(
+                                        CameraFocusHelper.applyManualFocusDistance(
                                             cameraControl = cam.cameraControl,
                                             cameraInfo = cam.cameraInfo,
-                                            focusMode = config.focusMode
+                                            normalizedFocusDistance = manualFocusDistance
                                         )
                                     }
                                 }
@@ -438,10 +443,10 @@ fun TimelapseScreen(
                                                         cameraProvider.unbindAll()
                                                         val cam = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview)
                                                         previewCamera = cam
-                                                        CameraFocusHelper.applyFocusMode(
+                                                        CameraFocusHelper.applyManualFocusDistance(
                                                             cameraControl = cam.cameraControl,
                                                             cameraInfo = cam.cameraInfo,
-                                                            focusMode = config.focusMode
+                                                            normalizedFocusDistance = manualFocusDistance
                                                         )
                                                     } catch (e: Exception) {
                                                         e.printStackTrace()
@@ -460,6 +465,82 @@ fun TimelapseScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Manual Focus Slider under the Viewfinder
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("manual_focus_section")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.CenterFocusStrong,
+                                            contentDescription = null,
+                                            tint = CyanPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Manual Focus Distance",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        text = "${(manualFocusDistance * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = CyanPrimary
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Infinity",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Slider(
+                                        value = manualFocusDistance,
+                                        onValueChange = { newValue ->
+                                            manualFocusDistance = newValue
+                                            previewCamera?.let { cam ->
+                                                CameraFocusHelper.applyManualFocusDistance(
+                                                    cameraControl = cam.cameraControl,
+                                                    cameraInfo = cam.cameraInfo,
+                                                    normalizedFocusDistance = newValue
+                                                )
+                                            }
+                                        },
+                                        valueRange = 0.0f..1.0f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = CyanPrimary,
+                                            activeTrackColor = CyanPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("manual_focus_slider")
+                                    )
+                                    Text(
+                                        text = "Macro",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -468,19 +549,35 @@ fun TimelapseScreen(
                 item {
                     ConfigPanel(
                         config = config,
+                        selectedFps = selectedFps,
+                        onFpsSelected = { fps ->
+                            selectedFps = fps
+                            viewModel.updateOutputFps(fps)
+                        },
+                        enableTimestampOverlay = enableTimestampOverlay,
+                        onTimestampOverlayChanged = { enabled ->
+                            enableTimestampOverlay = enabled
+                            viewModel.setTimestampOverlayEnabled(enabled)
+                        },
                         onIntervalSelected = { viewModel.updateInterval(it) },
                         onDurationSelected = { viewModel.updateDuration(it) },
                         onTitleChanged = { viewModel.updateTitle(it) },
                         onToggleLens = { viewModel.toggleLensFacing() },
                         onToggleFlash = { viewModel.toggleFlash() },
-                        onFocusModeSelected = { viewModel.updateFocusMode(it) },
                         onStartSession = {
                             if (!hasCameraPermission) {
                                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                 return@ConfigPanel
                             }
                             showFramingPreview = false
-                            viewModel.startTimelapseSession()
+                            // Pass selectedFps and enableTimestampOverlay to the background service payload.
+                            // Inside HeadlessCameraManager's ImageCapture.OnImageSavedCallback,
+                            // stampTimeOnBitmap(capturedBitmap, System.currentTimeMillis()) is called
+                            // when enableTimestampOverlay is true before saving the frame for stitching.
+                            viewModel.startTimelapseSession(
+                                outputFps = selectedFps,
+                                enableTimestampOverlay = enableTimestampOverlay
+                            )
                         }
                     )
                 }
@@ -547,7 +644,8 @@ fun TimelapseScreen(
                 items(pastSessions, key = { it.id }) { session ->
                     PastSessionItem(
                         session = session,
-                        onStitchVideo = { viewModel.stitchVideoForSession(session) },
+                        selectedFps = selectedFps,
+                        onStitchVideo = { viewModel.stitchVideoForSession(session, selectedFps) },
                         onDeleteSession = { sessionToDelete = session },
                         onPlayVideo = { videoPath ->
                             playVideoFile(context, File(videoPath))
@@ -601,7 +699,7 @@ fun TimelapseScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = { viewModel.stitchRecoveredSession(session) },
+                    onClick = { viewModel.stitchRecoveredSession(session, selectedFps) },
                     colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary),
                     modifier = Modifier.testTag("stitch_recovered_button")
                 ) {
@@ -679,6 +777,7 @@ fun TimelapseScreen(
 @Composable
 private fun PastSessionItem(
     session: TimelapseSession,
+    selectedFps: Int,
     onStitchVideo: () -> Unit,
     onDeleteSession: () -> Unit,
     onPlayVideo: (String) -> Unit,
@@ -746,7 +845,7 @@ private fun PastSessionItem(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${session.capturedCount} photos • ${String.format(Locale.US, "%.1fs video", session.capturedCount / 30f)}",
+                        text = "${session.capturedCount} photos • ${String.format(Locale.US, "%.1fs video", session.capturedCount.toFloat() / selectedFps.toFloat())}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = CyanPrimary
@@ -796,7 +895,7 @@ private fun PastSessionItem(
                         Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (session.capturedCount >= 2) "Stitch into 30fps MP4" else "Not enough frames (<2)",
+                            text = if (session.capturedCount >= 2) "Stitch into ${selectedFps}fps MP4" else "Not enough frames (<2)",
                             fontSize = 12.sp
                         )
                     }
@@ -851,3 +950,55 @@ private fun shareVideoFile(context: Context, videoFile: File) {
         Toast.makeText(context, "Could not share video: ${e.message}", Toast.LENGTH_SHORT).show()
     }
 }
+
+/**
+ * Stamps the real-world timestamp (HH:mm) onto the bottom-right corner of [originalBitmap]
+ * using a native Android Canvas with both a black stroke/shadow and bold white text
+ * so the watermark remains clearly legible over light or dark laboratory backgrounds.
+ *
+ * Called inside the camera capture callback (`HeadlessCameraManager.captureHeadlessPhoto`)
+ * right before saving each frame to disk when `enableTimestampOverlay` is enabled.
+ */
+fun stampTimeOnBitmap(originalBitmap: Bitmap, timeInMillis: Long): Bitmap {
+    val mutableBitmap = originalBitmap.copy(Bitmap.Config.ARGB_8888, true)
+    val timeString = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timeInMillis))
+
+    val canvas = android.graphics.Canvas(mutableBitmap)
+    val dynamicTextSize = (mutableBitmap.height * 0.05f).coerceAtLeast(16f)
+    val margin = (mutableBitmap.height * 0.03f).coerceAtLeast(12f)
+
+    // Black stroke outline so timestamp is legible over bright backgrounds
+    val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        textSize = dynamicTextSize
+        typeface = android.graphics.Typeface.create(
+            android.graphics.Typeface.MONOSPACE,
+            android.graphics.Typeface.BOLD
+        )
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = (dynamicTextSize * 0.15f).coerceAtLeast(3f)
+        strokeJoin = android.graphics.Paint.Join.ROUND
+        textAlign = android.graphics.Paint.Align.RIGHT
+    }
+
+    // White bold fill with drop shadow so timestamp stands out over dark backgrounds
+    val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = dynamicTextSize
+        typeface = android.graphics.Typeface.create(
+            android.graphics.Typeface.MONOSPACE,
+            android.graphics.Typeface.BOLD
+        )
+        style = android.graphics.Paint.Style.FILL
+        textAlign = android.graphics.Paint.Align.RIGHT
+        setShadowLayer(4f, 2f, 2f, android.graphics.Color.BLACK)
+    }
+
+    val x = mutableBitmap.width - margin
+    val y = mutableBitmap.height - margin
+    canvas.drawText(timeString, x, y, strokePaint)
+    canvas.drawText(timeString, x, y, fillPaint)
+
+    return mutableBitmap
+}
+

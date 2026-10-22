@@ -1,27 +1,41 @@
 package com.example.ui.calculators.phstrip
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.annotation.ColorInt
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 /**
- * ViewModel managing calibration state, sample photos, interactive ROIs, and prediction
- * for 4-row pH indicator strips.
+ * ViewModel managing pH Strip Profiles, dynamic N-point calibration references,
+ * sample photos, interactive ROIs, and k-NN CIELAB prediction for 4-row pH indicator strips.
  */
 class PhAnalyzerViewModel @JvmOverloads constructor(
     application: android.app.Application,
     val numRows: Int = 4
-) : androidx.lifecycle.AndroidViewModel(application) {
+) : AndroidViewModel(application) {
 
+    private val prefs = application.getSharedPreferences("ph_strip_profiles_prefs", Context.MODE_PRIVATE)
     private val engine = PhAnalyzerEngine(numRows = numRows)
+
+    // Profile-Based State
+    val profiles: SnapshotStateList<PhStripProfile> = mutableStateListOf()
+
+    private val _activeProfileId = MutableStateFlow<String?>(null)
+    val activeProfileId: StateFlow<String?> = _activeProfileId.asStateFlow()
 
     private val _references = MutableStateFlow<List<PhReference>>(emptyList())
     val references: StateFlow<List<PhReference>> = _references.asStateFlow()
@@ -72,33 +86,246 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
     val calibrationMessage: StateFlow<String?> = _calibrationMessage.asStateFlow()
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            val dao = com.example.data.db.DatabaseProvider.getDatabase(application).phCalibrationDao()
-            dao.getAllCalibrationPoints().collectLatest { entities ->
-                val converter = PhReferenceTypeConverters()
-                val loadedRefs = entities.mapNotNull { entity ->
-                    val labArrays = converter.toList(entity.colorsLabJson) ?: return@mapNotNull null
-                    val labColors = labArrays
-                    PhReference(entity.phValue, labColors)
-                }
-                
-                if (loadedRefs.isNotEmpty()) {
-                    engine.setReferences(loadedRefs)
-                    _references.value = engine.references
-                    _isCalibrated.value = true
-                } else {
-                    loadPresetUniversalStripCalibration()
-                }
-                
-                // Pre-load a demo strip for instant interaction
-                if (_sampleBitmap.value == null) {
-                    loadDemoSample(targetPh = 7.4)
-                }
-                if (_calibrationBitmap.value == null) {
-                    loadDemoCalibrationChart()
+        loadProfilesFromPrefs()
+        viewModelScope.launch(Dispatchers.Default) {
+            if (_sampleBitmap.value == null) {
+                loadDemoSample(targetPh = 7.4)
+            }
+            if (_calibrationBitmap.value == null) {
+                loadDemoCalibrationChart()
+            }
+        }
+    }
+
+    private fun buildDefaultProfiles(): List<PhStripProfile> {
+        val universalPoints = mutableStateListOf<CalibrationPoint>().apply {
+            PhDemoUtils.UNIVERSAL_PRESETS.entries.sortedBy { it.key }.forEach { (ph, colors) ->
+                if (colors.size >= 4) {
+                    add(
+                        CalibrationPoint(
+                            phValue = ph.toFloat(),
+                            r0 = colors[0].toComposeColor(),
+                            r1 = colors[1].toComposeColor(),
+                            r2 = colors[2].toComposeColor(),
+                            r3 = colors[3].toComposeColor()
+                        )
+                    )
                 }
             }
         }
+
+        val acidicRangePoints = mutableStateListOf<CalibrationPoint>().apply {
+            PhDemoUtils.UNIVERSAL_PRESETS.entries
+                .filter { it.key in 0.0..7.0 }
+                .sortedBy { it.key }
+                .forEach { (ph, colors) ->
+                    if (colors.size >= 4) {
+                        add(
+                            CalibrationPoint(
+                                phValue = ph.toFloat(),
+                                r0 = colors[0].toComposeColor(),
+                                r1 = colors[1].toComposeColor(),
+                                r2 = colors[2].toComposeColor(),
+                                r3 = colors[3].toComposeColor()
+                            )
+                        )
+                    }
+                }
+        }
+
+        return listOf(
+            PhStripProfile(
+                id = "default_universal_0_14",
+                name = "Default Universal 0-14",
+                calibrationPoints = universalPoints,
+                savedMeasurements = mutableStateListOf()
+            ),
+            PhStripProfile(
+                id = "custom_brand_0_7",
+                name = "My Custom Brand 0-7",
+                calibrationPoints = acidicRangePoints,
+                savedMeasurements = mutableStateListOf()
+            )
+        )
+    }
+
+    fun loadProfilesFromPrefs() {
+        val rawJson = prefs.getString("saved_profiles_json", null)
+        if (rawJson.isNullOrBlank()) {
+            profiles.clear()
+            profiles.addAll(buildDefaultProfiles())
+            saveProfilesToPrefs()
+            syncEngineWithProfile(profiles.first())
+            return
+        }
+
+        try {
+            val arr = JSONArray(rawJson)
+            val loaded = mutableListOf<PhStripProfile>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.optString("id", UUID.randomUUID().toString())
+                val name = obj.optString("name", "Profile ${i + 1}")
+
+                val pointsArr = obj.optJSONArray("calibrationPoints") ?: JSONArray()
+                val pointsList = mutableStateListOf<CalibrationPoint>()
+                for (j in 0 until pointsArr.length()) {
+                    val pObj = pointsArr.getJSONObject(j)
+                    pointsList.add(
+                        CalibrationPoint(
+                            phValue = pObj.optDouble("phValue", 7.0).toFloat(),
+                            r0 = Color(pObj.optInt("r0", android.graphics.Color.GRAY)),
+                            r1 = Color(pObj.optInt("r1", android.graphics.Color.GRAY)),
+                            r2 = Color(pObj.optInt("r2", android.graphics.Color.GRAY)),
+                            r3 = Color(pObj.optInt("r3", android.graphics.Color.GRAY))
+                        )
+                    )
+                }
+
+                val measArr = obj.optJSONArray("savedMeasurements") ?: JSONArray()
+                val measList = mutableStateListOf<Float>()
+                for (k in 0 until measArr.length()) {
+                    measList.add(measArr.optDouble(k, 7.0).toFloat())
+                }
+
+                loaded.add(
+                    PhStripProfile(
+                        id = id,
+                        name = name,
+                        calibrationPoints = pointsList,
+                        savedMeasurements = measList
+                    )
+                )
+            }
+
+            if (loaded.isEmpty()) {
+                loaded.addAll(buildDefaultProfiles())
+            }
+            profiles.clear()
+            profiles.addAll(loaded)
+            syncEngineWithProfile(profiles.first())
+        } catch (e: Exception) {
+            profiles.clear()
+            profiles.addAll(buildDefaultProfiles())
+            syncEngineWithProfile(profiles.first())
+        }
+    }
+
+    fun saveProfilesToPrefs() {
+        try {
+            val arr = JSONArray()
+            profiles.forEach { profile ->
+                val obj = JSONObject()
+                obj.put("id", profile.id)
+                obj.put("name", profile.name)
+
+                val pointsArr = JSONArray()
+                profile.calibrationPoints.forEach { pt ->
+                    val pObj = JSONObject()
+                    pObj.put("phValue", pt.phValue.toDouble())
+                    pObj.put("r0", pt.r0.toArgb())
+                    pObj.put("r1", pt.r1.toArgb())
+                    pObj.put("r2", pt.r2.toArgb())
+                    pObj.put("r3", pt.r3.toArgb())
+                    pointsArr.put(pObj)
+                }
+                obj.put("calibrationPoints", pointsArr)
+
+                val measArr = JSONArray()
+                profile.savedMeasurements.forEach { m ->
+                    measArr.put(m.toDouble())
+                }
+                obj.put("savedMeasurements", measArr)
+
+                arr.put(obj)
+            }
+            prefs.edit().putString("saved_profiles_json", arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun selectProfile(profile: PhStripProfile?) {
+        _activeProfileId.value = profile?.id
+        _predictionResult.value = null
+        _errorMessage.value = null
+        if (profile != null) {
+            syncEngineWithProfile(profile)
+        }
+    }
+
+    fun createEmptyProfile(name: String): PhStripProfile {
+        val cleanName = name.trim().ifEmpty { "Custom Profile ${profiles.size + 1}" }
+        val newProfile = PhStripProfile(
+            id = UUID.randomUUID().toString(),
+            name = cleanName,
+            calibrationPoints = mutableStateListOf(),
+            savedMeasurements = mutableStateListOf()
+        )
+        profiles.add(0, newProfile)
+        saveProfilesToPrefs()
+        return newProfile
+    }
+
+    fun deleteProfile(profileId: String) {
+        profiles.removeAll { it.id == profileId }
+        if (_activeProfileId.value == profileId) {
+            _activeProfileId.value = null
+        }
+        saveProfilesToPrefs()
+    }
+
+    fun upsertCalibrationPoint(profile: PhStripProfile, point: CalibrationPoint) {
+        val existingIdx = profile.calibrationPoints.indexOfFirst {
+            kotlin.math.abs(it.phValue - point.phValue) < 0.001f
+        }
+        if (existingIdx >= 0) {
+            profile.calibrationPoints[existingIdx] = point
+        } else {
+            profile.calibrationPoints.add(point)
+        }
+        val sorted = profile.calibrationPoints.sortedBy { it.phValue }
+        profile.calibrationPoints.clear()
+        profile.calibrationPoints.addAll(sorted)
+
+        syncEngineWithProfile(profile)
+        saveProfilesToPrefs()
+    }
+
+    fun deleteCalibrationPoint(profile: PhStripProfile, phValue: Float) {
+        profile.calibrationPoints.removeAll {
+            kotlin.math.abs(it.phValue - phValue) < 0.001f
+        }
+        syncEngineWithProfile(profile)
+        saveProfilesToPrefs()
+    }
+
+    fun saveMeasurementToProfile(profile: PhStripProfile, phValue: Float) {
+        profile.savedMeasurements.add(phValue)
+        saveProfilesToPrefs()
+    }
+
+    fun syncEngineWithProfile(profile: PhStripProfile) {
+        val refs = profile.calibrationPoints
+            .sortedBy { it.phValue }
+            .map { point ->
+                PhReference(
+                    phValue = point.phValue.toDouble(),
+                    rowColorsLab = point.toRgbColors().map { it.toLab() }
+                )
+            }
+        engine.setReferences(refs)
+        _references.value = engine.references
+        _isCalibrated.value = refs.isNotEmpty()
+    }
+
+    fun predictForProfile(
+        colors: List<RgbColor>,
+        profile: PhStripProfile,
+        k: Int = 3
+    ): PhPredictionResult? {
+        syncEngineWithProfile(profile)
+        return predict(colors, k = k)
     }
 
     fun setCalibRange(start: String, end: String) {
@@ -111,7 +338,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         _predictionResult.value = null
         _errorMessage.value = null
         if (bitmap != null) {
-            // Auto-place initial default ROIs centered along vertical axis of image
             createDefaultRois(bitmap)
         } else {
             _sampleRois.value = emptyList()
@@ -119,9 +345,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Creates default vertically aligned ROIs on the bitmap suitable for 4-pad strips.
-     */
     fun createDefaultRois(bitmap: Bitmap) {
         val w = bitmap.width
         val h = bitmap.height
@@ -213,12 +436,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Saves the extracted color for the current active row.
-     * Converts to LAB and updates draft.
-     * If all 4 rows are completed for the target pH, automatically commits to calibration references.
-     * Returns true if all rows are complete and saved.
-     */
     fun saveExtractedRowColor(rowIndex: Int, color: RgbColor): Boolean {
         _lastExtractedColor.value = color
         val draft = _calibrationRowColors.value.toMutableList()
@@ -227,7 +444,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
             _calibrationRowColors.value = draft
         }
 
-        // Check if all rows for current pH are completed
         val isComplete = draft.size == numRows && draft.all { it != null }
         if (isComplete) {
             val fullRowColors = draft.filterNotNull()
@@ -235,7 +451,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
             _calibrationMessage.value = "Calibrated pH ${String.format(java.util.Locale.US, "%.1f", _calibrationTargetPh.value)}! All 4 rows registered."
             return true
         } else {
-            // Advance to next uncompleted row
             val nextRow = (rowIndex + 1).coerceAtMost(numRows - 1)
             _calibrationCurrentRowIndex.value = nextRow
             _calibrationMessage.value = "Row ${rowIndex + 1} extracted. Now place box on Row ${nextRow + 1}."
@@ -250,9 +465,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         _calibrationMessage.value = null
     }
 
-    /**
-     * Adds a reference calibration point for a specific pH with known row colors.
-     */
     fun addReference(ph: Double, rowColors: List<RgbColor>) {
         if (rowColors.size < numRows) {
             _errorMessage.value = "Expected $numRows row colors, but received ${rowColors.size}"
@@ -262,16 +474,19 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         _references.value = engine.references
         _isCalibrated.value = engine.references.isNotEmpty()
         _errorMessage.value = null
-        
-        // Save to DB
-        viewModelScope.launch(Dispatchers.IO) {
-            val dao = com.example.data.db.DatabaseProvider.getDatabase(getApplication()).phCalibrationDao()
-            val refs = engine.references
-            val entities = refs.map { ref ->
-                val labArrays = ref.rowColorsLab
-                PhReferenceEntity(ref.phValue, PhReferenceTypeConverters().fromList(labArrays) ?: "[]")
-            }
-            dao.insertCalibration(entities)
+
+        // Also update active profile if one is selected
+        val activeId = _activeProfileId.value
+        val activeProf = profiles.find { it.id == activeId } ?: profiles.firstOrNull()
+        if (activeProf != null && rowColors.size >= 4) {
+            val newPoint = CalibrationPoint(
+                phValue = ph.toFloat(),
+                r0 = rowColors[0].toComposeColor(),
+                r1 = rowColors[1].toComposeColor(),
+                r2 = rowColors[2].toComposeColor(),
+                r3 = rowColors[3].toComposeColor()
+            )
+            upsertCalibrationPoint(activeProf, newPoint)
         }
     }
 
@@ -280,32 +495,18 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         engine.setReferences(current)
         _references.value = engine.references
         _isCalibrated.value = engine.references.isNotEmpty()
-        
-        // Full sync to DB
-        viewModelScope.launch(Dispatchers.IO) {
-            val dao = com.example.data.db.DatabaseProvider.getDatabase(getApplication()).phCalibrationDao()
-            dao.deleteAll()
-            val refs = engine.references
-            if (refs.isNotEmpty()) {
-                val entities = refs.map { ref ->
-                    val labArrays = ref.rowColorsLab
-                    PhReferenceEntity(ref.phValue, PhReferenceTypeConverters().fromList(labArrays) ?: "[]")
-                }
-                dao.insertCalibration(entities)
-            }
+
+        val activeId = _activeProfileId.value
+        val activeProf = profiles.find { it.id == activeId }
+        if (activeProf != null) {
+            deleteCalibrationPoint(activeProf, ph.toFloat())
         }
     }
 
-    /**
-     * Adds a reference calibration point using packed ColorInts.
-     */
     fun addReferenceFromInts(ph: Double, @ColorInt rowColors: List<Int>) {
         addReference(ph, rowColors.map { RgbColor.fromColorInt(it) })
     }
 
-    /**
-     * Extracts row colors from specified ROIs on an image bitmap and registers as a pH reference.
-     */
     fun extractAndAddReference(bitmap: Bitmap, rois: List<Rect>, ph: Double) {
         if (rois.size < numRows) {
             _errorMessage.value = "Please define ROIs for all $numRows rows."
@@ -321,9 +522,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         addReference(ph, colors)
     }
 
-    /**
-     * Sets the measured sample colors from the test strip.
-     */
     fun setSampleColors(colors: List<RgbColor>) {
         _sampleColors.value = colors.take(numRows)
         _errorMessage.value = null
@@ -332,7 +530,7 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
     fun predict(colors: List<RgbColor>, k: Int = 3): PhPredictionResult? {
         setSampleColors(colors)
         if (!_isCalibrated.value || _references.value.isEmpty()) {
-            _errorMessage.value = "Not calibrated. Please calibrate or load preset reference values."
+            _errorMessage.value = "Not calibrated. Please add calibration points first."
             return null
         }
         if (_sampleColors.value.size < numRows) {
@@ -350,16 +548,11 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         return result
     }
 
-    /**
-     * Performs pH prediction using the current sample colors and stored calibration references.
-     *
-     * @param k Number of nearest neighbors to interpolate (default: 3)
-     */
     fun analyze(k: Int = 3): PhPredictionResult? {
         extractSampleColorsFromCurrentRois()
 
         if (!_isCalibrated.value || _references.value.isEmpty()) {
-            _errorMessage.value = "Not calibrated. Please calibrate or load preset reference values."
+            _errorMessage.value = "Not calibrated. Please add calibration points first."
             return null
         }
         if (_sampleColors.value.size < numRows) {
@@ -377,9 +570,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         return result
     }
 
-    /**
-     * Clears all stored calibration references.
-     */
     fun clearReferences() {
         engine.clearReferences()
         _references.value = emptyList()
@@ -387,9 +577,6 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         _predictionResult.value = null
     }
 
-    /**
-     * Clears current sample and prediction.
-     */
     fun clearSample() {
         _sampleBitmap.value = null
         _sampleRois.value = emptyList()
@@ -398,14 +585,12 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
         _errorMessage.value = null
     }
 
-    /**
-     * Loads standard preset 4-pad universal pH strip calibration data (pH 0.0 to 14.0)
-     * as an out-of-the-box reference dataset for laboratory testing.
-     */
     fun loadPresetUniversalStripCalibration() {
         clearReferences()
         for ((ph, colors) in PhDemoUtils.UNIVERSAL_PRESETS) {
-            addReference(ph, colors)
+            engine.addReference(ph, colors)
         }
+        _references.value = engine.references
+        _isCalibrated.value = engine.references.isNotEmpty()
     }
 }

@@ -2,11 +2,8 @@ package com.example.colorimeter
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
-import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -52,8 +49,6 @@ fun LiveCameraView(
     val onColorExtractedState by rememberUpdatedState(onColorExtracted)
     val viewportWidthState by rememberUpdatedState(viewportWidth)
     val viewportHeightState by rememberUpdatedState(viewportHeight)
-    val calibrationState by rememberUpdatedState(calibration)
-    val preferencesState by rememberUpdatedState(preferences)
 
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var previewViewInstance by remember { mutableStateOf<PreviewView?>(null) }
@@ -71,15 +66,20 @@ fun LiveCameraView(
         }
     }
 
-    // Hardware settings binding (Torch, Exposure, Focus Mode) when preferences change
+    // Hardware settings binding (Torch, Exposure, Focus Mode, AE/AWB Lock) when preferences or lock state change
     LaunchedEffect(
         boundCamera,
         preferences.torchEnabled,
         preferences.exposureCompensationIndex,
-        preferences.focusMode
+        preferences.focusMode,
+        calibration.isAeAwbLocked
     ) {
         boundCamera?.let { cam ->
-            CameraHardwareApplier.applyPersistedHardwareSettings(cam, preferences)
+            CameraHardwareApplier.applyPersistedHardwareSettings(
+                camera = cam,
+                preferences = preferences,
+                lockAeAwb = calibration.isAeAwbLocked
+            )
         }
     }
 
@@ -107,7 +107,7 @@ fun LiveCameraView(
         }
     }
 
-    // Lens zoom ratio binding: supports logical 0.5x ultra-wide and close-up detail
+    // Lens zoom ratio binding: supports Standard (1x) and Macro (1.5x)
     LaunchedEffect(boundCamera, calibration.selectedLens) {
         boundCamera?.let { cam ->
             try {
@@ -134,24 +134,19 @@ fun LiveCameraView(
         }
     }
 
-    // Camera bind lifecycle effect: non-blocking asynchronous CameraProvider resolution
-    LaunchedEffect(previewViewInstance, calibration.selectedLens, calibration.colorTemperature, preferences.cameraFacing) {
+    // Camera bind lifecycle effect
+    LaunchedEffect(previewViewInstance, calibration.selectedLens, preferences.cameraFacing) {
         val pv = previewViewInstance ?: return@LaunchedEffect
         try {
             val cameraProvider = getProcessCameraProvider(context)
             cameraProvider.unbindAll()
 
-            // 1. Preview with Camera2Interop hardware AWB mode and optional Macro AF
             val previewBuilder = Preview.Builder().also { builder ->
                 val camera2Extender = Camera2Interop.Extender(builder)
-                val awbMode = when {
-                    calibration.colorTemperature < 3200f -> CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT
-                    calibration.colorTemperature < 4500f -> CaptureRequest.CONTROL_AWB_MODE_WARM_FLUORESCENT
-                    calibration.colorTemperature < 5800f -> CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT
-                    calibration.colorTemperature < 7200f -> CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
-                    else -> CaptureRequest.CONTROL_AWB_MODE_SHADE
-                }
-                camera2Extender.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awbMode)
+                camera2Extender.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AWB_MODE,
+                    CaptureRequest.CONTROL_AWB_MODE_AUTO
+                )
 
                 if (preferences.focusMode == ColorimeterFocusMode.MACRO || calibration.selectedLens == CameraLensOption.MACRO) {
                     camera2Extender.setCaptureRequestOption(
@@ -172,7 +167,6 @@ fun LiveCameraView(
             val preview = previewBuilder.build()
             preview.setSurfaceProvider(pv.surfaceProvider)
 
-            // 2. ImageAnalysis for real-time color sampling
             val imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -192,14 +186,12 @@ fun LiveCameraView(
                 )
             )
 
-            // 3. CameraSelector based on cameraFacing preference and selectedLens
             val cameraSelector = if (preferences.cameraFacing == CameraFacing.FRONT) {
                 CameraSelector.DEFAULT_FRONT_CAMERA
             } else {
                 selectCameraByLensOption(cameraProvider, calibration.selectedLens)
             }
 
-            // 4. Build UseCaseGroup and bind to lifecycle
             val useCaseGroup = androidx.camera.core.UseCaseGroup.Builder()
                 .addUseCase(preview)
                 .addUseCase(imageAnalysis)
@@ -221,8 +213,11 @@ fun LiveCameraView(
 
             boundCamera = cam
 
-            // 5. Automatically apply persisted hardware settings (Exposure, Torch, Focus Mode) to CameraControl
-            CameraHardwareApplier.applyPersistedHardwareSettings(cam, preferences)
+            CameraHardwareApplier.applyPersistedHardwareSettings(
+                camera = cam,
+                preferences = preferences,
+                lockAeAwb = calibration.isAeAwbLocked
+            )
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -243,7 +238,6 @@ fun LiveCameraView(
         }
     }
 
-    // AndroidView embedding CameraX PreviewView in COMPATIBLE mode (TextureView)
     AndroidView(
         modifier = modifier.fillMaxSize(),
         factory = { ctx ->
@@ -256,24 +250,10 @@ fun LiveCameraView(
                 )
                 previewViewInstance = this
             }
-        },
-        update = { pv ->
-            val colorMatrix = createCalibrationColorMatrix(
-                contrast = calibration.contrast,
-                colorTemp = calibration.colorTemperature
-            )
-            val paint = Paint().apply {
-                colorFilter = ColorMatrixColorFilter(colorMatrix)
-            }
-            pv.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
         }
     )
 }
 
-/**
- * Builds a [CameraSelector] targeting physical secondary lenses (Ultra-Wide and Macro)
- * using [Camera2CameraInfo] characteristics inspection.
- */
 @OptIn(ExperimentalCamera2Interop::class)
 private fun selectCameraByLensOption(
     cameraProvider: ProcessCameraProvider,
@@ -286,7 +266,6 @@ private fun selectCameraByLensOption(
             CameraSelector.Builder()
                 .requireLensFacing(CameraSelector.LENS_FACING_BACK)
                 .addCameraFilter { cameraInfos ->
-                    // Find physical camera with smallest focal length (widest field of view, 0.5x ultra-wide)
                     val wideCamera = cameraInfos.minByOrNull { info ->
                         try {
                             val c2 = Camera2CameraInfo.from(info)
@@ -304,7 +283,6 @@ private fun selectCameraByLensOption(
             CameraSelector.Builder()
                 .requireLensFacing(CameraSelector.LENS_FACING_BACK)
                 .addCameraFilter { cameraInfos ->
-                    // Find physical camera with closest minimum focus distance (largest diopter value: 1/dist in meters)
                     val macroCamera = cameraInfos.maxByOrNull { info ->
                         try {
                             val c2 = Camera2CameraInfo.from(info)
@@ -321,9 +299,6 @@ private fun selectCameraByLensOption(
     }
 }
 
-/**
- * Asynchronously obtains the [ProcessCameraProvider] without blocking the main Looper thread.
- */
 private suspend fun getProcessCameraProvider(context: Context): ProcessCameraProvider =
     suspendCancellableCoroutine { continuation ->
         val future = ProcessCameraProvider.getInstance(context)
@@ -335,26 +310,3 @@ private suspend fun getProcessCameraProvider(context: Context): ProcessCameraPro
             }
         }, ContextCompat.getMainExecutor(context))
     }
-
-/**
- * Creates an Android graphics ColorMatrix modeling contrast and color temperature (white balance) calibration.
- */
-private fun createCalibrationColorMatrix(
-    contrast: Float,
-    colorTemp: Float
-): android.graphics.ColorMatrix {
-    val c = contrast.coerceIn(0.5f, 2.0f)
-    val t = (1.0f - c) / 2.0f * 255.0f
-
-    // Temperature shift (5500K neutral):
-    val tempShift = ((colorTemp - 5500f) / 4500f).coerceIn(-1f, 1f)
-    val rScale = if (tempShift < 0) 1.0f + (-tempShift * 0.15f) else 1.0f - (tempShift * 0.10f)
-    val bScale = if (tempShift > 0) 1.0f + (tempShift * 0.15f) else 1.0f - (-tempShift * 0.10f)
-
-    return android.graphics.ColorMatrix(floatArrayOf(
-        c * rScale, 0f, 0f, 0f, t,
-        0f, c, 0f, 0f, t,
-        0f, 0f, c * bScale, 0f, t,
-        0f, 0f, 0f, 1f, 0f
-    ))
-}

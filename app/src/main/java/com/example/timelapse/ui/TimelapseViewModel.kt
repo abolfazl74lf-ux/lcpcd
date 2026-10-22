@@ -29,7 +29,9 @@ data class TimelapseConfig(
     val sessionTitle: String = "Lab Experiment Interval",
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
     val isFlashEnabled: Boolean = false,
-    val focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO
+    val focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO,
+    val outputFps: Int = 30,
+    val enableTimestampOverlay: Boolean = true
 ) {
     val totalPhotos: Int
         get() = if (intervalSeconds > 0) {
@@ -40,6 +42,9 @@ data class TimelapseConfig(
 
     val videoDurationSecAt30Fps: Float
         get() = totalPhotos / 30f
+
+    val estimatedVideoSeconds: Float
+        get() = totalPhotos.toFloat() / outputFps.coerceAtLeast(1).toFloat()
 
     val formattedDuration: String
         get() {
@@ -103,10 +108,10 @@ class TimelapseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun stitchRecoveredSession(session: TimelapseRecoveryManager.RecoverableSession) {
+    fun stitchRecoveredSession(session: TimelapseRecoveryManager.RecoverableSession, frameRate: Int = session.outputFps) {
         val context = getApplication<Application>()
         viewModelScope.launch {
-            _stitchingStatusMessage.value = "Stitching ${session.actualFileCount} recovered frames into MP4 video..."
+            _stitchingStatusMessage.value = "Stitching ${session.actualFileCount} recovered frames into ${frameRate}fps MP4 video..."
             _interruptedSession.value = null
             TimelapseRecoveryManager.clearActiveSession(context)
 
@@ -114,13 +119,13 @@ class TimelapseViewModel(application: Application) : AndroidViewModel(applicatio
             val result = VideoStitcher.stitchImagesToVideo(
                 context = context,
                 sessionDir = sessionDir,
-                frameRate = 30
+                frameRate = frameRate
             ) { progressLog ->
                 _stitchingStatusMessage.value = progressLog
             }
 
             if (result.success) {
-                _stitchingStatusMessage.value = "Recovered video ready (${session.actualFileCount} frames stitched)."
+                _stitchingStatusMessage.value = "Recovered video ready (${session.actualFileCount} frames stitched at ${frameRate}fps)."
             } else {
                 _stitchingStatusMessage.value = "Stitching failed: ${result.logs.takeLast(120)}"
             }
@@ -197,13 +202,32 @@ class TimelapseViewModel(application: Application) : AndroidViewModel(applicatio
         _config.value = _config.value.copy(focusMode = focusMode)
     }
 
+    fun updateOutputFps(fps: Int) {
+        _config.value = _config.value.copy(outputFps = fps.coerceIn(1, 120))
+    }
+
+    fun setTimestampOverlayEnabled(enabled: Boolean) {
+        _config.value = _config.value.copy(enableTimestampOverlay = enabled)
+    }
+
+    fun toggleTimestampOverlay() {
+        _config.value = _config.value.copy(enableTimestampOverlay = !_config.value.enableTimestampOverlay)
+    }
+
     fun toggleBlackoutMode() {
         _isBlackoutMode.value = !_isBlackoutMode.value
     }
 
-    fun startTimelapseSession() {
+    fun startTimelapseSession(
+        outputFps: Int = _config.value.outputFps,
+        enableTimestampOverlay: Boolean = _config.value.enableTimestampOverlay
+    ) {
         val context = getApplication<Application>()
-        val cfg = _config.value
+        val cfg = _config.value.copy(
+            outputFps = outputFps,
+            enableTimestampOverlay = enableTimestampOverlay
+        )
+        _config.value = cfg
         TimelapseForegroundService.startSession(
             context = context,
             intervalSeconds = cfg.intervalSeconds,
@@ -211,7 +235,9 @@ class TimelapseViewModel(application: Application) : AndroidViewModel(applicatio
             title = cfg.sessionTitle.ifBlank { "Timelapse Session" },
             lensFacing = cfg.lensFacing,
             isFlashEnabled = cfg.isFlashEnabled,
-            focusMode = cfg.focusMode
+            focusMode = cfg.focusMode,
+            outputFps = cfg.outputFps,
+            enableTimestampOverlay = cfg.enableTimestampOverlay
         )
     }
 
@@ -221,9 +247,9 @@ class TimelapseViewModel(application: Application) : AndroidViewModel(applicatio
         loadPastSessions()
     }
 
-    fun stitchVideoForSession(session: TimelapseSession, frameRate: Int = 30) {
+    fun stitchVideoForSession(session: TimelapseSession, frameRate: Int = session.outputFps) {
         viewModelScope.launch {
-            _stitchingStatusMessage.value = "Stitching ${session.capturedCount} frames into video..."
+            _stitchingStatusMessage.value = "Stitching ${session.capturedCount} frames into ${frameRate}fps video..."
             val result = VideoStitcher.stitchImagesToVideo(
                 context = getApplication(),
                 sessionDir = File(session.folderPath),

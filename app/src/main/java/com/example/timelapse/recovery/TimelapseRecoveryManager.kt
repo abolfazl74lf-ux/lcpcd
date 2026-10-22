@@ -21,6 +21,8 @@ object TimelapseRecoveryManager {
     private const val KEY_CREATED_AT = "created_at"
     private const val KEY_LAST_CAPTURE_AT = "last_capture_at"
     private const val KEY_FOCUS_MODE = "focus_mode"
+    private const val KEY_OUTPUT_FPS = "output_fps"
+    private const val KEY_TIMESTAMP_OVERLAY = "timestamp_overlay"
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -44,8 +46,10 @@ object TimelapseRecoveryManager {
                 .putLong(KEY_CREATED_AT, session.createdAt)
                 .putLong(KEY_LAST_CAPTURE_AT, session.lastCaptureAt)
                 .putString(KEY_FOCUS_MODE, session.focusMode.name)
+                .putInt(KEY_OUTPUT_FPS, session.outputFps)
+                .putBoolean(KEY_TIMESTAMP_OVERLAY, session.enableTimestampOverlay)
                 .commit()
-            Log.d(TAG, "Recorded session start: ${session.id} at ${session.folderPath} (focus: ${session.focusMode})")
+            Log.d(TAG, "Recorded session start: ${session.id} at ${session.folderPath} (focus: ${session.focusMode}, fps: ${session.outputFps}, watermark: ${session.enableTimestampOverlay})")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to record session start: ${e.message}", e)
         }
@@ -91,7 +95,9 @@ object TimelapseRecoveryManager {
         val targetPhotoCount: Int,
         val createdAt: Long,
         val actualFileCount: Int,
-        val focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO
+        val focusMode: com.example.timelapse.model.TimelapseFocusMode = com.example.timelapse.model.TimelapseFocusMode.AUTO,
+        val outputFps: Int = 30,
+        val enableTimestampOverlay: Boolean = true
     )
 
     /**
@@ -141,7 +147,9 @@ object TimelapseRecoveryManager {
             targetPhotoCount = prefs.getInt(KEY_TARGET_PHOTO_COUNT, actualCount),
             createdAt = prefs.getLong(KEY_CREATED_AT, System.currentTimeMillis()),
             actualFileCount = actualCount,
-            focusMode = focusMode
+            focusMode = focusMode,
+            outputFps = prefs.getInt(KEY_OUTPUT_FPS, 30),
+            enableTimestampOverlay = prefs.getBoolean(KEY_TIMESTAMP_OVERLAY, true)
         )
     }
 }

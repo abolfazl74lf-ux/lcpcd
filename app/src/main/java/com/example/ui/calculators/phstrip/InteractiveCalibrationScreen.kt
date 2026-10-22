@@ -6,20 +6,18 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,32 +27,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.PrimaryPurple
 import com.example.ui.theme.TextDark
-import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.roundToInt
 
 val CALIB_ROW_NAMES = listOf("Row 1 (Red)", "Row 2 (Green)", "Row 3 (Blue)", "Row 4 (Pink)")
@@ -66,43 +52,41 @@ val CALIB_ROW_THEME_COLORS = listOf(
 )
 
 /**
- * Interactive Step-by-Step ROI Calibration Screen replicating the desktop Python tool.
- * Enables loading reference color charts, dragging a target bounding box over specific pads,
- * mapping coordinates back to the original bitmap, calculating average RGB/CIELAB colors,
- * and building custom calibration models.
+ * Interactive Step-by-Step ROI Calibration Editor.
+ * Extracts 4 pad colors from a reference chart photo for any custom pH value and saves
+ * the resulting CalibrationPoint directly into activeProfile.calibrationPoints.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InteractiveCalibrationScreen(
     viewModel: PhAnalyzerViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    activeProfile: PhStripProfile? = null,
+    initialPhValue: Float? = null,
+    onSaveCalibrationPoint: ((CalibrationPoint) -> Unit)? = null
 ) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
+    BackHandler { onBack() }
 
+    val context = LocalContext.current
     val bitmap by viewModel.calibrationBitmap.collectAsStateWithLifecycle()
     val targetPh by viewModel.calibrationTargetPh.collectAsStateWithLifecycle()
-    val currentRowIndex by viewModel.calibrationCurrentRowIndex.collectAsStateWithLifecycle()
-    val rowColorsDraft by viewModel.calibrationRowColors.collectAsStateWithLifecycle()
-    val lastExtractedColor by viewModel.lastExtractedColor.collectAsStateWithLifecycle()
-    val calibrationMessage by viewModel.calibrationMessage.collectAsStateWithLifecycle()
-    val references by viewModel.references.collectAsStateWithLifecycle()
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    var phInputText by remember(initialPhValue) {
+        mutableStateOf(
+            if (initialPhValue != null) {
+                String.format(Locale.US, "%.1f", initialPhValue)
+            } else {
+                String.format(Locale.US, "%.1f", targetPh)
+            }
+        )
+    }
 
     val roiCenters = remember { mutableStateListOf<Offset>() }
     var selectedRoiSize by remember { mutableIntStateOf(100) }
 
-    // Initialize or center ROI in Bitmap pixel space when bitmap is loaded or changes
     LaunchedEffect(bitmap) {
         roiCenters.clear()
     }
-
-    // Quick pH Selection Presets
-    val commonPhs = listOf(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0)
-    var showPhCustomDialog by remember { mutableStateOf(false) }
-    var customPhInput by remember { mutableStateOf("") }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -125,16 +109,46 @@ fun InteractiveCalibrationScreen(
         }
     }
 
+    // Live preview of extracted colors when 4 ROIs are placed
+    val previewColors: List<RgbColor> = remember(bitmap, roiCenters.toList(), selectedRoiSize) {
+        val bmp = bitmap
+        if (bmp == null || roiCenters.size < 4) {
+            emptyList()
+        } else {
+            val screenWidth = context.resources.displayMetrics.widthPixels - (32 * context.resources.displayMetrics.density)
+            val screenHeight = 360 * context.resources.displayMetrics.density
+            val scale = minOf(screenWidth / bmp.width.toFloat(), screenHeight / bmp.height.toFloat()).coerceAtLeast(0.01f)
+            val roiHalf = (selectedRoiSize / 2f / scale)
+
+            roiCenters.take(4).mapNotNull { center ->
+                val left = (center.x - roiHalf).roundToInt().coerceIn(0, bmp.width - 1)
+                val top = (center.y - roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
+                val right = (center.x + roiHalf).roundToInt().coerceIn(0, bmp.width - 1)
+                val bottom = (center.y + roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
+                val rect = Rect(left, top, (right).coerceAtLeast(left + 1), (bottom).coerceAtLeast(top + 1))
+                PhColorMath.extractAverageRgb(bmp, rect)
+            }
+        }
+    }
+
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "Interactive Calibration (ROI Editor)",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
+                    Column {
+                        Text(
+                            text = "Interactive ROI Calibration Editor",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp
+                        )
+                        if (activeProfile != null) {
+                            Text(
+                                text = "Profile: ${activeProfile.name}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 },
                 navigationIcon = {
                     IconButton(
@@ -146,10 +160,10 @@ fun InteractiveCalibrationScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = { viewModel.resetCalibrationDraft() },
+                        onClick = { roiCenters.clear() },
                         modifier = Modifier.testTag("calib_reset_button")
                     ) {
-                        Text("Reset pH", color = MaterialTheme.colorScheme.error)
+                        Text("Clear ROIs", color = MaterialTheme.colorScheme.error)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -165,9 +179,9 @@ fun InteractiveCalibrationScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header: Image Selection Actions
+            // 1. Reference Image Picker
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -185,7 +199,7 @@ fun InteractiveCalibrationScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Reference Image",
+                            text = "1. Reference Chart Photo",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryPurple
@@ -238,7 +252,7 @@ fun InteractiveCalibrationScreen(
                 }
             }
 
-            // Target pH Selection
+            // 2. Custom pH Input & Quick Presets
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -250,37 +264,45 @@ fun InteractiveCalibrationScreen(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Calibrating for: pH ${String.format(java.util.Locale.US, "%.1f", targetPh)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = PrimaryPurple
-                        )
-                        OutlinedButton(
-                            onClick = { showPhCustomDialog = true },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("Custom pH", fontSize = 12.sp)
-                        }
-                    }
+                    Text(
+                        text = "2. Enter Reference pH Value",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryPurple
+                    )
 
-                    // Horizontal Quick-Pick pH Chips
+                    OutlinedTextField(
+                        value = phInputText,
+                        onValueChange = { input ->
+                            phInputText = input
+                            input.toDoubleOrNull()?.let { parsed ->
+                                if (parsed in 0.0..14.0) {
+                                    viewModel.setCalibrationTargetPh(parsed)
+                                }
+                            }
+                        },
+                        label = { Text("Reference pH Value (e.g., 3.0, 5.5, 7.0)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("calib_custom_ph_input")
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp),
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(1.0, 4.0, 7.0, 10.0, 14.0).forEach { phVal ->
+                        listOf(0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 12f, 14f).forEach { phVal ->
+                            val currentParsed = phInputText.toFloatOrNull()
                             FilterChip(
-                                selected = targetPh == phVal,
-                                onClick = { viewModel.setCalibrationTargetPh(phVal) },
+                                selected = currentParsed != null && kotlin.math.abs(currentParsed - phVal) < 0.01f,
+                                onClick = {
+                                    phInputText = String.format(Locale.US, "%.1f", phVal)
+                                    viewModel.setCalibrationTargetPh(phVal.toDouble())
+                                },
                                 label = { Text("pH ${phVal.toInt()}", fontSize = 12.sp) },
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.testTag("calib_chip_ph_${phVal.toInt()}")
@@ -290,13 +312,13 @@ fun InteractiveCalibrationScreen(
                 }
             }
 
-            // Step-by-Step Instructions
+            // 3. Step-by-Step ROI Placement
             val instructionText = when (roiCenters.size) {
-                0 -> "👆 Tap Row 0 (Red) on the image"
-                1 -> "👆 Tap Row 1 (Green) on the image"
-                2 -> "👆 Tap Row 2 (Blue) on the image"
-                3 -> "👆 Tap Row 3 (Pink) on the image"
-                else -> "✅ All 4 ROIs placed. Ready to Save."
+                0 -> "👆 Tap Pad 0 (Red) on the chart"
+                1 -> "👆 Tap Pad 1 (Green) on the chart"
+                2 -> "👆 Tap Pad 2 (Blue) on the chart"
+                3 -> "👆 Tap Pad 3 (Pink) on the chart"
+                else -> "✅ All 4 Pad ROIs placed. Ready to Confirm & Save!"
             }
 
             Card(
@@ -319,7 +341,8 @@ fun InteractiveCalibrationScreen(
                             text = instructionText,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (roiCenters.size == 4) Color(0xFF2E7D32) else PrimaryPurple
+                            color = if (roiCenters.size == 4) Color(0xFF2E7D32) else PrimaryPurple,
+                            modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
                             onClick = { roiCenters.clear() },
@@ -330,59 +353,102 @@ fun InteractiveCalibrationScreen(
                         }
                     }
 
-                    if (calibrationMessage != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("ROI Size: ", style = MaterialTheme.typography.labelMedium)
+                        listOf(60, 100, 150).forEach { size ->
+                            FilterChip(
+                                selected = selectedRoiSize == size,
+                                onClick = { selectedRoiSize = size },
+                                label = {
+                                    Text(
+                                        when (size) {
+                                            60 -> "Small (60px)"
+                                            150 -> "Large (150px)"
+                                            else -> "Medium (100px)"
+                                        }
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    PhStripRoiOverlay(
+                        bitmap = bitmap,
+                        roiCenters = roiCenters,
+                        selectedRoiSize = selectedRoiSize,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(360.dp)
+                    )
+
+                    // Live Extracted Swatches Preview
+                    if (previewColors.size == 4) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         Text(
-                            text = calibrationMessage ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Extracted Pad Colors Preview:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextDark
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            previewColors.forEachIndexed { idx, c ->
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = BackgroundLight
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "R$idx",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CALIB_ROW_THEME_COLORS[idx % CALIB_ROW_THEME_COLORS.size]
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(c.toComposeColor())
+                                                .border(1.dp, Color.Black.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                                        )
+                                        Text(
+                                            text = "${c.r},${c.g},${c.b}",
+                                            fontSize = 9.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
+            // 4. Confirm & Save Calibration Point Button (Persists directly to activeProfile.calibrationPoints and returns)
+            val parsedPhVal = phInputText.toFloatOrNull()
+            val canSave = bitmap != null && roiCenters.size == 4 && parsedPhVal != null && parsedPhVal in 0f..14f
 
-            // =================================================================
-            // UNIFIED CANVAS ROI VIEWPORT
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("ROI Size: ", style = MaterialTheme.typography.labelMedium)
-                listOf(60, 100, 150).forEach { size ->
-                    FilterChip(
-                        selected = selectedRoiSize == size,
-                        onClick = { selectedRoiSize = size },
-                        label = { Text(when(size) {
-                            60 -> "Small (60px)"
-                            150 -> "Large (150px)"
-                            else -> "Medium (100px)"
-                        }) }
-                    )
-                }
-            }
-
-            // =================================================================
-            PhStripRoiOverlay(
-                bitmap = bitmap,
-                roiCenters = roiCenters,
-                selectedRoiSize = selectedRoiSize,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(390.dp)
-            )
-
-            // 5. Pixel Extraction Button: 100% mathematical precision using Bitmap space Rect
             Button(
                 onClick = {
                     val bmp = bitmap ?: return@Button
+                    val phFloat = phInputText.toFloatOrNull() ?: return@Button
 
                     val screenWidth = context.resources.displayMetrics.widthPixels - (32 * context.resources.displayMetrics.density)
-                    val screenHeight = 390 * context.resources.displayMetrics.density
-                    val scale = minOf(screenWidth / bmp.width.toFloat(), screenHeight / bmp.height.toFloat())
+                    val screenHeight = 360 * context.resources.displayMetrics.density
+                    val scale = minOf(screenWidth / bmp.width.toFloat(), screenHeight / bmp.height.toFloat()).coerceAtLeast(0.01f)
                     val roiHalf = (selectedRoiSize / 2f / scale)
 
                     try {
@@ -391,111 +457,57 @@ fun InteractiveCalibrationScreen(
                             val top = (center.y - roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
                             val right = (center.x + roiHalf).roundToInt().coerceIn(0, bmp.width - 1)
                             val bottom = (center.y + roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
-                            val rect = Rect(left, top, right, bottom)
+                            val rect = Rect(left, top, right.coerceAtLeast(left + 1), bottom.coerceAtLeast(top + 1))
                             PhColorMath.extractAverageRgb(bmp, rect) ?: throw IllegalArgumentException("ROI out of bounds")
                         }
 
-                        viewModel.addReference(targetPh, extractedColors)
-                        roiCenters.clear()
-                        scope.launch {
-                            snackbarHostState.showSnackbar("pH ${String.format(java.util.Locale.US, "%.1f", targetPh)} Calibrated! All 4 rows registered.")
+                        val newPoint = CalibrationPoint(
+                            phValue = phFloat,
+                            r0 = extractedColors[0].toComposeColor(),
+                            r1 = extractedColors[1].toComposeColor(),
+                            r2 = extractedColors[2].toComposeColor(),
+                            r3 = extractedColors[3].toComposeColor()
+                        )
+
+                        if (onSaveCalibrationPoint != null) {
+                            onSaveCalibrationPoint(newPoint)
+                        } else if (activeProfile != null) {
+                            viewModel.upsertCalibrationPoint(activeProfile, newPoint)
+                        } else {
+                            viewModel.addReference(phFloat.toDouble(), extractedColors)
                         }
+
+                        Toast.makeText(
+                            context,
+                            "Saved pH ${String.format(Locale.US, "%.1f", phFloat)} to calibration points!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+
+                        onBack()
                     } catch (e: Exception) {
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Error: ${e.message}")
-                        }
+                        Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 },
-                enabled = bitmap != null && roiCenters.size == 4,
+                enabled = canSave,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PrimaryPurple
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("calib_extract_color_button")
             ) {
-                Icon(Icons.Default.Save, contentDescription = null)
+                Icon(Icons.Default.CheckCircle, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Save Calibration for pH ${String.format(java.util.Locale.US, "%.1f", targetPh)}",
+                    text = if (parsedPhVal != null) {
+                        "Save / Confirm pH ${String.format(Locale.US, "%.1f", parsedPhVal)} Point"
+                    } else {
+                        "Enter Valid pH (0–14) & Place 4 ROIs"
+                    },
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
             }
-
-            // Summary of Calibrated References
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Calibrated Reference Points (${references.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = PrimaryPurple
-                    )
-                    Text(
-                        text = "Active references are saved to memory and used by the k-NN predictor on the 'Measure Sample' tab.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(
-                        onClick = onBack,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Done / Back to Analyzer")
-                    }
-                }
-            }
         }
-    }
-
-    // Dialog for Entering Custom pH
-    if (showPhCustomDialog) {
-        AlertDialog(
-            onDismissRequest = { showPhCustomDialog = false },
-            title = { Text("Calibrate Custom pH") },
-            text = {
-                OutlinedTextField(
-                    value = customPhInput,
-                    onValueChange = { customPhInput = it },
-                    label = { Text("Enter pH (e.g. 6.5, 7.2)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val parsed = customPhInput.toDoubleOrNull()
-                        if (parsed != null && parsed in 0.0..14.0) {
-                            viewModel.setCalibrationTargetPh(parsed)
-                            showPhCustomDialog = false
-                            customPhInput = ""
-                        }
-                    }
-                ) {
-                    Text("Set pH")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPhCustomDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 }

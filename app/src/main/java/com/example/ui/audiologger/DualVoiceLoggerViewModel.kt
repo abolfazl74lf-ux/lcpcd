@@ -1,6 +1,8 @@
 package com.example.ui.audiologger
 
 import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -10,21 +12,31 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.DatabaseProvider
 import com.example.data.db.VoicePairLogEntity
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileInputStream
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+
+typealias VoiceLog = VoicePairLogEntity
+
+data class VoiceLogSession(
+    val id: String = UUID.randomUUID().toString(),
+    var title: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val logs: MutableList<VoiceLog> = mutableListOf()
+)
 
 enum class VoiceType { LABEL, DATA }
 data class ActiveState(val logId: Long, val type: VoiceType)
@@ -32,13 +44,34 @@ data class ActiveState(val logId: Long, val type: VoiceType)
 class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val dao = DatabaseProvider.getDatabase(application).voicePairLogDao()
-    
-    val logs: StateFlow<List<VoicePairLogEntity>> = dao.getAllLogs()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val gson = Gson()
+
+    private val prefs: SharedPreferences? by lazy {
+        try {
+            getApplication<Application>().getSharedPreferences(
+                "dual_voice_logger_sessions_prefs",
+                Context.MODE_PRIVATE
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // Saved Voice Log Sessions
+    private val _savedSessions = MutableStateFlow<List<VoiceLogSession>>(emptyList())
+    val savedSessions: StateFlow<List<VoiceLogSession>> = _savedSessions.asStateFlow()
+
+    // Active Session being edited (null when on Archive screen)
+    private val _currentSession = MutableStateFlow<VoiceLogSession?>(null)
+    val currentSession: StateFlow<VoiceLogSession?> = _currentSession.asStateFlow()
+
+    // Logs belonging to the currently active session
+    private val _logs = MutableStateFlow<List<VoiceLog>>(emptyList())
+    val logs: StateFlow<List<VoiceLog>> = _logs.asStateFlow()
 
     private var mediaRecorder: MediaRecorder? = null
     private var mediaPlayer: MediaPlayer? = null
-    
+
     private val _activeRecording = MutableStateFlow<ActiveState?>(null)
     val activeRecording: StateFlow<ActiveState?> = _activeRecording.asStateFlow()
 
@@ -51,29 +84,167 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
     // Dictation Mode State
     private val _dictationStatus = MutableStateFlow(DictationStatus())
     val dictationStatus: StateFlow<DictationStatus> = _dictationStatus.asStateFlow()
-    
+
     private var dictationJob: Job? = null
-    
     private var isDictationPaused = false
     private var resumeSignal: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    init {
+        loadSavedSessionsFromDisk()
+    }
+
+    fun refreshSavedSessions() {
+        loadSavedSessionsFromDisk()
+    }
+
+    private fun loadSavedSessionsFromDisk() {
+        val json = prefs?.getString("saved_voice_log_sessions", null) ?: return
+        runCatching {
+            val type = object : TypeToken<List<VoiceLogSession>>() {}.type
+            val loaded: List<VoiceLogSession>? = gson.fromJson(json, type)
+            if (loaded != null) {
+                _savedSessions.value = loaded
+            }
+        }.onFailure {
+            Log.e("DualVoiceLogger", "Failed to load saved voice sessions", it)
+        }
+    }
+
+    private fun persistSessionsToDisk(sessions: List<VoiceLogSession>) {
+        prefs?.edit()?.putString("saved_voice_log_sessions", gson.toJson(sessions))?.apply()
+    }
+
+    // --- Session Management ---
+
+    fun startNewSession(initialTitle: String = "") {
+        stopDictation()
+        stopPlaying()
+        val initialLog = VoiceLog(
+            id = System.currentTimeMillis(),
+            createdAt = System.currentTimeMillis()
+        )
+        val newSession = VoiceLogSession(
+            id = UUID.randomUUID().toString(),
+            title = initialTitle.ifBlank { "Voice Log Session ${_savedSessions.value.size + 1}" },
+            timestamp = System.currentTimeMillis(),
+            logs = mutableListOf(initialLog)
+        )
+        _currentSession.value = newSession
+        _logs.value = newSession.logs.toList()
+    }
+
+    fun loadSession(session: VoiceLogSession) {
+        stopDictation()
+        stopPlaying()
+        val sessionCopy = session.copy(
+            logs = session.logs.toMutableList()
+        )
+        _currentSession.value = sessionCopy
+        _logs.value = sessionCopy.logs.toList()
+    }
+
+    fun updateCurrentSessionTitle(newTitle: String) {
+        val active = _currentSession.value ?: return
+        active.title = newTitle
+        _currentSession.value = active.copy(title = newTitle, logs = active.logs)
+    }
+
+    fun saveCurrentSession(title: String): VoiceLogSession? {
+        val active = _currentSession.value ?: return null
+        val cleanTitle = title.trim().ifBlank { "Untitled Voice Log" }
+        val updatedSession = VoiceLogSession(
+            id = active.id,
+            title = cleanTitle,
+            timestamp = System.currentTimeMillis(),
+            logs = _logs.value.toMutableList()
+        )
+        _currentSession.value = updatedSession
+
+        val updatedList = listOf(updatedSession) + _savedSessions.value.filter { it.id != updatedSession.id }
+        _savedSessions.value = updatedList
+        persistSessionsToDisk(updatedList)
+        return updatedSession
+    }
+
+    fun deleteSession(sessionId: String) {
+        val target = _savedSessions.value.find { it.id == sessionId }
+        target?.logs?.forEach { log ->
+            log.labelAudioPath?.let { path ->
+                val f = File(path)
+                if (f.exists()) f.delete()
+            }
+            log.dataAudioPath?.let { path ->
+                val f = File(path)
+                if (f.exists()) f.delete()
+            }
+        }
+        val updatedList = _savedSessions.value.filter { it.id != sessionId }
+        _savedSessions.value = updatedList
+        persistSessionsToDisk(updatedList)
+        if (_currentSession.value?.id == sessionId) {
+            closeCurrentSession()
+        }
+    }
+
+    fun syncExternalSessions(sessions: List<VoiceLogSession>) {
+        _savedSessions.value = sessions.toList()
+        persistSessionsToDisk(_savedSessions.value)
+    }
+
+    fun closeCurrentSession() {
+        stopDictation()
+        stopPlaying()
+        _activeRecording.value?.let { stopRecording(it.logId, it.type) }
+        _currentSession.value = null
+        _logs.value = emptyList()
+    }
+
+    // --- Audio Pair Operations within Active Session ---
+
     fun addNewEmptyPair() {
+        val currentList = _logs.value.toMutableList()
+        val nextId = (currentList.maxOfOrNull { it.id } ?: System.currentTimeMillis()) + 1L
+        val newPair = VoiceLog(
+            id = nextId,
+            createdAt = System.currentTimeMillis()
+        )
+        currentList.add(newPair)
+        updateActiveLogs(currentList)
         viewModelScope.launch {
-            dao.insert(VoicePairLogEntity())
+            runCatching { dao.insert(newPair) }
+        }
+    }
+
+    private fun updateActiveLogs(updatedLogs: List<VoiceLog>) {
+        _logs.value = updatedLogs
+        val active = _currentSession.value
+        if (active != null) {
+            val updatedSession = active.copy(
+                logs = updatedLogs.toMutableList()
+            )
+            _currentSession.value = updatedSession
+            // If this session already exists in savedSessions, keep it synced in storage
+            if (_savedSessions.value.any { it.id == updatedSession.id }) {
+                val updatedList = _savedSessions.value.map {
+                    if (it.id == updatedSession.id) updatedSession else it
+                }
+                _savedSessions.value = updatedList
+                persistSessionsToDisk(updatedList)
+            }
         }
     }
 
     fun startRecording(logId: Long, type: VoiceType) {
         if (dictationStatus.value.state != DictationState.IDLE) stopDictation()
-        
+
         val context = getApplication<Application>()
         val fileName = "log_${logId}_${type.name.lowercase()}_${System.currentTimeMillis()}.m4a"
         val logsDir = File(context.filesDir, "dual_voice_logs")
         if (!logsDir.exists()) logsDir.mkdirs()
-        
+
         val file = File(logsDir, fileName)
         currentRecordingPath = file.absolutePath
-        
+
         mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
         } else {
@@ -100,7 +271,7 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
     fun stopRecording(logId: Long, type: VoiceType) {
         val active = _activeRecording.value
         if (active?.logId != logId || active.type != type) return
-        
+
         try {
             mediaRecorder?.apply {
                 stop()
@@ -112,22 +283,26 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
             mediaRecorder = null
             val duration = if (recordingStartTimeMs > 0) System.currentTimeMillis() - recordingStartTimeMs else 0L
             val pathToSave = currentRecordingPath
-            
+
             viewModelScope.launch {
-                val log = logs.value.find { it.id == logId }
-                if (log != null && pathToSave != null) {
+                val currentList = _logs.value.toMutableList()
+                val index = currentList.indexOfFirst { it.id == logId }
+                if (index != -1 && pathToSave != null) {
+                    val log = currentList[index]
                     val oldPath = if (type == VoiceType.LABEL) log.labelAudioPath else log.dataAudioPath
                     oldPath?.let { old ->
                         val oldFile = File(old)
                         if (oldFile.exists()) oldFile.delete()
                     }
-                    
+
                     val updatedLog = if (type == VoiceType.LABEL) {
                         log.copy(labelAudioPath = pathToSave, labelDurationMs = duration)
                     } else {
                         log.copy(dataAudioPath = pathToSave, dataDurationMs = duration)
                     }
-                    dao.update(updatedLog)
+                    currentList[index] = updatedLog
+                    updateActiveLogs(currentList)
+                    runCatching { dao.update(updatedLog) }
                 }
                 currentRecordingPath = null
                 _activeRecording.value = null
@@ -141,17 +316,23 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
         playAudioInternal(filePath, logId, type)
     }
 
-    private fun playAudioInternal(filePath: String, logId: Long, type: VoiceType, speed: Float = 1.0f, onComplete: (() -> Unit)? = null) {
+    private fun playAudioInternal(
+        filePath: String,
+        logId: Long,
+        type: VoiceType,
+        speed: Float = 1.0f,
+        onComplete: (() -> Unit)? = null
+    ) {
         stopPlaying()
         mediaPlayer = MediaPlayer().apply {
             try {
                 setDataSource(filePath)
                 prepare()
-                
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     playbackParams = playbackParams.setSpeed(speed)
                 }
-                
+
                 setOnCompletionListener {
                     stopPlaying()
                     onComplete?.invoke()
@@ -162,7 +343,7 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
                 Log.e("DualVoiceLogger", "Playback failed", e)
                 release()
                 mediaPlayer = null
-                onComplete?.invoke() // Proceed even if failed
+                onComplete?.invoke()
             }
         }
     }
@@ -180,22 +361,22 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
         } finally {
             mediaPlayer = null
             if (_activePlaying.value != null) {
-               _activePlaying.value = null
+                _activePlaying.value = null
             }
         }
     }
 
-    fun deletePair(log: VoicePairLogEntity) {
+    fun deletePair(log: VoiceLog) {
         viewModelScope.launch {
             if (_activeRecording.value?.logId == log.id) {
                 _activeRecording.value?.let { stopRecording(it.logId, it.type) }
             }
             if (_activePlaying.value?.logId == log.id) stopPlaying()
-            
+
             if (dictationStatus.value.currentLogId == log.id) {
                 stopDictation()
             }
-            
+
             log.labelAudioPath?.let { path ->
                 val file = File(path)
                 if (file.exists()) file.delete()
@@ -204,7 +385,9 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
                 val file = File(path)
                 if (file.exists()) file.delete()
             }
-            dao.delete(log)
+            val updatedList = _logs.value.filter { it.id != log.id }
+            updateActiveLogs(updatedList)
+            runCatching { dao.delete(log) }
         }
     }
 
@@ -221,13 +404,13 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
     fun startDictation(startIndex: Int = 0) {
         stopPlaying()
         if (logs.value.isEmpty()) return
-        
+
         dictationJob?.cancel()
         isDictationPaused = false
         resumeSignal = null
-        
+
         val actualStartIndex = startIndex.coerceIn(0, logs.value.size - 1)
-        
+
         dictationJob = viewModelScope.launch {
             runDictationLoop(actualStartIndex)
         }
@@ -237,12 +420,12 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
         if (_dictationStatus.value.state != DictationState.IDLE) {
             isDictationPaused = true
             resumeSignal = kotlinx.coroutines.CompletableDeferred()
-            
+
             val currentState = _dictationStatus.value.state
             if (currentState == DictationState.PLAYING_LABEL || currentState == DictationState.PLAYING_DATA) {
-                 mediaPlayer?.pause()
+                mediaPlayer?.pause()
             }
-            
+
             _dictationStatus.value = _dictationStatus.value.copy(state = DictationState.PAUSED)
         }
     }
@@ -251,21 +434,19 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
         if (isDictationPaused && resumeSignal != null) {
             isDictationPaused = false
             mediaPlayer?.start()
-            
-            // Revert state back (this is a simplified approach, actual state restoration would need more tracking if paused during gaps)
-            // For now, we will just let the loop continue and it will update the state
+
             val prevPlaying = _activePlaying.value
             val newState = if (prevPlaying != null) {
                 if (prevPlaying.type == VoiceType.LABEL) DictationState.PLAYING_LABEL else DictationState.PLAYING_DATA
             } else {
-                DictationState.PAUSE_BETWEEN // Approximate fallback
+                DictationState.PAUSE_BETWEEN
             }
-             _dictationStatus.value = _dictationStatus.value.copy(state = newState)
+            _dictationStatus.value = _dictationStatus.value.copy(state = newState)
             resumeSignal?.complete(Unit)
             resumeSignal = null
         }
     }
-    
+
     private suspend fun checkPause() {
         if (isDictationPaused) {
             resumeSignal?.await()
@@ -308,18 +489,18 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
         for (i in startIndex until currentLogs.size) {
             val log = currentLogs[i]
             val status = _dictationStatus.value
-            
+
             _dictationStatus.value = status.copy(currentIndex = i, currentLogId = log.id)
-            
+
             // 1. Play Label
             if (log.labelAudioPath != null && File(log.labelAudioPath).exists()) {
                 checkPause()
                 _dictationStatus.value = _dictationStatus.value.copy(state = DictationState.PLAYING_LABEL)
                 playAndWait(log.labelAudioPath, log.id, VoiceType.LABEL, _dictationStatus.value.playbackSpeed)
             }
-            
+
             checkPause()
-            
+
             // 2. Pause between Label and Data
             if (log.labelAudioPath != null && log.dataAudioPath != null) {
                 _dictationStatus.value = _dictationStatus.value.copy(state = DictationState.PAUSE_BETWEEN)
@@ -333,7 +514,7 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
                 _dictationStatus.value = _dictationStatus.value.copy(state = DictationState.PLAYING_DATA)
                 playAndWait(log.dataAudioPath, log.id, VoiceType.DATA, _dictationStatus.value.playbackSpeed)
             }
-            
+
             checkPause()
 
             // 4. Pause after row (if not the last row)
@@ -341,13 +522,13 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
                 _dictationStatus.value = _dictationStatus.value.copy(state = DictationState.PAUSE_AFTER_ROW)
                 delayWithCountdown(_dictationStatus.value.interRowDelayMs)
             }
-            
+
             checkPause()
         }
-        
+
         stopDictation()
     }
-    
+
     private suspend fun delayWithPause(durationMs: Long) {
         val steps = (durationMs / 100).toInt()
         for (i in 0 until steps) {
@@ -355,7 +536,7 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
             delay(100)
         }
     }
-    
+
     private suspend fun delayWithCountdown(durationMs: Long) {
         val steps = (durationMs / 1000).toInt()
         for (i in steps downTo 1) {
@@ -374,23 +555,23 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-
     fun exportAllAsZip(uri: Uri) {
         val currentEntries = logs.value
         if (currentEntries.isEmpty()) return
-        
+
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
             try {
                 context.contentResolver.openOutputStream(uri)?.use { os ->
                     ZipOutputStream(os).use { zos ->
                         val indexBuilder = StringBuilder()
-                        indexBuilder.append("ID,LabelDurationMs,DataDurationMs,Timestamp\n")
-                        
+                        val sessionTitle = _currentSession.value?.title ?: "VoiceLogSession"
+                        indexBuilder.append("SessionTitle,ID,LabelDurationMs,DataDurationMs,Timestamp\n")
+
                         for (entry in currentEntries) {
                             var labelExported = false
                             var dataExported = false
-                            
+
                             entry.labelAudioPath?.let { path ->
                                 val file = File(path)
                                 if (file.exists()) {
@@ -401,7 +582,7 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
                                     labelExported = true
                                 }
                             }
-                            
+
                             entry.dataAudioPath?.let { path ->
                                 val file = File(path)
                                 if (file.exists()) {
@@ -412,12 +593,12 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
                                     dataExported = true
                                 }
                             }
-                            
+
                             if (labelExported || dataExported) {
-                                indexBuilder.append("${entry.id},${entry.labelDurationMs},${entry.dataDurationMs},${entry.createdAt}\n")
+                                indexBuilder.append("\"$sessionTitle\",${entry.id},${entry.labelDurationMs},${entry.dataDurationMs},${entry.createdAt}\n")
                             }
                         }
-                        
+
                         zos.putNextEntry(ZipEntry("manifest.csv"))
                         zos.write(indexBuilder.toString().toByteArray())
                         zos.closeEntry()
@@ -432,7 +613,13 @@ class DualVoiceLoggerViewModel(application: Application) : AndroidViewModel(appl
     override fun onCleared() {
         super.onCleared()
         dictationJob?.cancel()
-        try { mediaRecorder?.release() } catch (e: Exception) {}
-        try { mediaPlayer?.release() } catch (e: Exception) {}
+        try {
+            mediaRecorder?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {
+        }
     }
 }

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Lab Materials</string>
+    <string name="app_name">LabCalc Pro</string>
     <string name="channel_timelapse_name">Timelapse Service</string>
     <string name="channel_timelapse_desc">Foreground service for background timelapse photography</string>
     <string name="channel_timelapse_alerts_name">Timelapse Alerts</string>

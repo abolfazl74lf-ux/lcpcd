@@ -114,11 +114,13 @@ object ToolSearchCatalog {
             )
         )
 
+        val seenRoutes = list.map { it.route }.toMutableSet()
+
         // Iterate through categories
         for (category in categories) {
             for (calc in category.calculators) {
-                // Avoid duplicates with core tools
-                if (calc.route == "lab_calculator" || calc.route == "smart_tape" || calc.route == "ai_key_vault") continue
+                // Avoid duplicates with core tools or across categories (e.g., chemical_kinetics)
+                if (calc.route == "smart_tape" || !seenRoutes.add(calc.route)) continue
 
                 val icon = calc.icon ?: when (calc.route) {
                     "salt_dissolution" -> Icons.Default.WaterDrop
@@ -603,7 +605,10 @@ fun ToolSearchScreen(
                     }
                 }
             } else {
-                items(filteredTools, key = { it.route }) { tool ->
+                items(
+                    items = filteredTools,
+                    key = { "${it.categoryId}_${it.id}_${it.route}" }
+                ) { tool ->
                     val isFavorite = favorites.contains(tool.route)
 
                     Surface(

@@ -15,9 +15,7 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,9 +63,6 @@ fun CalibrationScreen(
     var showLoadDialog by remember { mutableStateOf(false) }
     var saveNameInput by remember { mutableStateOf("") }
 
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("calibration_curve")
-
     val openArchive = {
         if (onNavigateToArchive != null) {
             onNavigateToArchive()
@@ -101,16 +96,6 @@ fun CalibrationScreen(
                     }
                     IconButton(onClick = { showTheorySheet = true }) {
                         Icon(Icons.Outlined.Info, contentDescription = "Theory")
-                    }
-                    IconButton(
-                        onClick = { dashboardViewModel.toggleFavorite("calibration_curve") },
-                        modifier = Modifier.testTag("calibration_favorite_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                            tint = if (isFavorite) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -473,28 +458,29 @@ fun CalibrationScreen(
                                 color = BackgroundLight,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "Axis Transforms:",
+                                        text = "Axis Transforms",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = TextDark
                                     )
 
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         // Log10(X) Toggle
                                         Row(
+                                            modifier = Modifier.weight(1f),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Switch(
                                                 checked = transformX,
@@ -507,14 +493,17 @@ fun CalibrationScreen(
                                                 text = "Log10(X)",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = if (transformX) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (transformX) PrimaryPurple else TextDark
+                                                color = if (transformX) PrimaryPurple else TextDark,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
 
                                         // Log10(Y) Toggle
                                         Row(
+                                            modifier = Modifier.weight(1f),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Switch(
                                                 checked = transformY,
@@ -527,7 +516,9 @@ fun CalibrationScreen(
                                                 text = "Log10(Y)",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = if (transformY) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (transformY) PrimaryPurple else TextDark
+                                                color = if (transformY) PrimaryPurple else TextDark,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }

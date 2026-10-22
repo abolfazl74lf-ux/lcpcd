@@ -15,13 +15,14 @@ object CameraHardwareApplier {
     private const val TAG = "CameraHardwareApplier"
 
     /**
-     * Applies all persisted camera hardware settings (Torch, Exposure, Focus Mode)
-     * immediately to the active CameraControl when camera is bound.
+     * Applies persisted camera hardware settings (Torch, Exposure, Focus Mode, and AE/AWB Lock)
+     * immediately to the active CameraControl when camera is bound or updated.
      */
     @OptIn(ExperimentalCamera2Interop::class)
     fun applyPersistedHardwareSettings(
         camera: Camera,
-        preferences: ColorimeterPreferences
+        preferences: ColorimeterPreferences,
+        lockAeAwb: Boolean = false
     ) {
         val control = camera.cameraControl
         val info = camera.cameraInfo
@@ -49,7 +50,7 @@ object CameraHardwareApplier {
             Log.w(TAG, "Failed to apply exposure compensation", e)
         }
 
-        // 3. Apply Focus Mode (Auto, Macro, Infinity) via Camera2Interop
+        // 3. Apply Focus Mode (Auto / Macro / Infinity) & AE/AWB Lock via Camera2Interop
         try {
             val camera2Control = Camera2CameraControl.from(control)
             val builder = CaptureRequestOptions.Builder()
@@ -66,7 +67,6 @@ object CameraHardwareApplier {
                         CaptureRequest.CONTROL_AF_MODE,
                         CaptureRequest.CONTROL_AF_MODE_MACRO
                     )
-                    // If minimum focus distance is known, set focus distance to close range
                     try {
                         val camera2Info = Camera2CameraInfo.from(info)
                         val minFocus = camera2Info.getCameraCharacteristic(
@@ -78,7 +78,8 @@ object CameraHardwareApplier {
                                 minFocus
                             )
                         }
-                    } catch (_: Exception) {}
+                    } catch (_: Exception) {
+                    }
                 }
                 ColorimeterFocusMode.INFINITY -> {
                     builder.setCaptureRequestOption(
@@ -91,9 +92,32 @@ object CameraHardwareApplier {
                     )
                 }
             }
+
+            // Lock or unlock Auto-Exposure (AE) and Auto-White Balance (AWB)
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, lockAeAwb)
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, lockAeAwb)
+
             camera2Control.setCaptureRequestOptions(builder.build())
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to apply focus mode via Camera2Interop", e)
+            Log.w(TAG, "Failed to apply focus mode / AE-AWB lock via Camera2Interop", e)
+        }
+    }
+
+    /**
+     * Explicitly locks or unlocks Auto-Exposure (AE) and Auto-White Balance (AWB)
+     * on the active CameraX instance to prevent dynamic color shifts after blanking.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun setAeAwbLock(camera: Camera, locked: Boolean) {
+        try {
+            val camera2Control = Camera2CameraControl.from(camera.cameraControl)
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, locked)
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, locked)
+                .build()
+            camera2Control.setCaptureRequestOptions(options)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to lock AE/AWB on CameraX", e)
         }
     }
 }

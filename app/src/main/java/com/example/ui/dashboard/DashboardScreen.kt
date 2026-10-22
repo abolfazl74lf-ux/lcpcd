@@ -259,24 +259,6 @@ val categories = listOf(
             CalculatorItem("Free Chemical Databases", "chemical_databases"),
             CalculatorItem("Solvent & Miscibility Guide", "solvent_miscibility"),
             CalculatorItem("EDS Peak Analyzer", "eds_analyzer"),
-            CalculatorItem(
-                name = "Nanoparticle Analyzer",
-                route = "nanoparticle_analyzer",
-                icon = Icons.Default.Grain,
-                subtitle = "Distance-transform cluster separation, size distribution & tap-to-edit CV"
-            ),
-            CalculatorItem(
-                name = "ChemSketch Studio",
-                route = "chem_sketch",
-                icon = Icons.Default.Architecture,
-                subtitle = "92+ glassware, lab equipment, reaction arrows & schematic export"
-            ),
-            CalculatorItem(
-                name = "JSME Molecule Editor",
-                route = "structure_analyzer",
-                icon = Icons.Default.Hub,
-                subtitle = "Native 2D molecule sketcher, ring fusion, X-groups, SMILES & Molfile"
-            ),
             CalculatorItem("Material Analysis Recommender", "material_analysis")
         )
     ),
@@ -301,34 +283,62 @@ val categories = listOf(
         color = Color(0xFFF3E5F5),
         calculators = listOf(
             CalculatorItem(
-                name = "JSME Molecule Editor",
+                name = "MolSketch",
                 route = "structure_analyzer",
                 icon = Icons.Default.Hub,
-                subtitle = "Native 2D molecule sketcher, ring fusion, FG coloring & SMILES"
+                subtitle = "Native 2D molecule sketcher, ring fusion, & SMILES"
             ),
             CalculatorItem(
-                name = "ChemSketch Studio",
+                name = "LabSetup",
                 route = "chem_sketch",
                 icon = Icons.Default.Architecture,
                 subtitle = "92+ glassware, equipment, reaction arrows & schematic canvas"
             ),
             CalculatorItem("My Materials (Inventory)", "my_materials", icon = Icons.Default.Inventory2, subtitle = "Manage lab chemicals offline with PubChem CAS auto-fill"),
-            CalculatorItem("Lab Notebook", "notebook", icon = Icons.Default.Book, subtitle = "Observations, rich text, voice notes & experimental protocol log"),
-            CalculatorItem("Project Workflow Mind Map", "project_workflow", icon = Icons.Default.AccountTree, subtitle = "Interactive visual experiment protocol & flowchart canvas"),
             CalculatorItem("Scientific Reference Center", "scientific_reference_center", icon = Icons.Default.LibraryBooks, subtitle = "PDF ingestion, full-text search, DOI metadata & nested folders"),
             CalculatorItem("Periodic Table", "periodic_table", icon = Icons.Default.TableChart, subtitle = "Interactive elements, electron configs, molar weights"),
             CalculatorItem("Lab Calc Sheet", "lab_calc_sheet", icon = Icons.Default.TableView, subtitle = "Mini spreadsheet, cell formulas, SUM/AVERAGE & CSV export"),
-            CalculatorItem("Calibration Curve & Regression", "calibration_curve"),
-            CalculatorItem("4-Row pH Strip Analyzer", "ph_strip_analyzer"),
-            CalculatorItem("Multi-Step Lab Stopwatch", "stopwatch"),
-            CalculatorItem("Multi-Timer (Lab Timer)", "multitimer"),
-            CalculatorItem("Scientific Unit Converter", "unit_converter"),
-            CalculatorItem("Colorimeter & Color Extractor", "color_meter"),
+            CalculatorItem(
+                name = "Calibration Curve & Regression",
+                route = "calibration_curve",
+                icon = Icons.Default.AutoGraph,
+                subtitle = "Linear & non-linear curve fitting, regression models and interpolation"
+            ),
+            CalculatorItem(
+                name = "4-Row pH Strip Analyzer",
+                route = "ph_strip_analyzer",
+                icon = Icons.Default.Colorize,
+                subtitle = "Multi-row universal indicator strip scanner and CIELAB color matching"
+            ),
+            CalculatorItem(
+                name = "Multi-Step Lab Stopwatch",
+                route = "stopwatch",
+                icon = Icons.Default.Timer,
+                subtitle = "Sequential multi-sample tracking and lap timing"
+            ),
+            CalculatorItem(
+                name = "Multi-Timer",
+                route = "multitimer",
+                icon = Icons.Default.HourglassTop,
+                subtitle = "Concurrent countdown timers with custom user presets"
+            ),
+            CalculatorItem(
+                name = "Scientific Unit Converter",
+                route = "unit_converter",
+                icon = Icons.Default.Calculate,
+                subtitle = "Comprehensive multi-category conversions (Mass, Volume, Length, Density, etc.)"
+            ),
+            CalculatorItem(
+                name = "Colorimeter & Color Extractor",
+                route = "color_meter",
+                icon = Icons.Default.Colorize,
+                subtitle = "Live camera & image color sampling (RGB, HEX, HSV, CMYK) with software blank calibration"
+            ),
             CalculatorItem("Color Difference (Delta E)", "color_difference", icon = Icons.Default.Compare, subtitle = "CIELAB ΔE*ab color comparison between reference & sample"),
             CalculatorItem("ChronoLens Time-Lapse", "timelapse", icon = Icons.Default.Timelapse, subtitle = "Background interval camera, screen-off headless capture & MP4 stitcher"),
-            CalculatorItem("Lux Meter", "lux_meter"),
-            CalculatorItem("Voice Data Logger", "audio_logger"),
-            CalculatorItem("Digital Ruler & Particle CV", "digital_ruler", icon = Icons.Default.Straighten, subtitle = "Scale bar calibration, caliper & TEM/SEM nanoparticle auto-measurement")
+            CalculatorItem("Lux Meter", "lux_meter", icon = Icons.Default.LightMode, subtitle = "Real-time ambient light measurement (lx, fc, EV) and illuminance data logging"),
+            CalculatorItem("Dual Voice Data Logger", "audio_logger", icon = Icons.Default.Mic, subtitle = "Hands-free dual audio recording for sample IDs and lab measurements playback"),
+            CalculatorItem("Digital Ruler & Particle Size", "digital_ruler", icon = Icons.Default.Straighten, subtitle = "Physical screen caliper, TEM/SEM nanoparticle auto-measurement & CSV data export")
         )
     ),
     Category(
@@ -488,16 +498,6 @@ fun DashboardScreen(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search Tools",
-                            tint = PrimaryPurple
-                        )
-                    }
-                    IconButton(
-                        onClick = { onNavigateToCalculator("chem_sketch") },
-                        modifier = Modifier.testTag("btnChemSketch")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Architecture,
-                            contentDescription = "ChemSketch Studio",
                             tint = PrimaryPurple
                         )
                     }

@@ -688,8 +688,8 @@ val STANDALONE_LAB_TOOLS = listOf(
     ),
     StandaloneLabTool(
         id = "digital_ruler",
-        title = "Digital Ruler & Particle CV",
-        subtitle = "Scale bar calibration and nanoparticle auto-size",
+        title = "Digital Ruler & Particle Size",
+        subtitle = "Physical screen caliper, TEM/SEM nanoparticle auto-measurement & CSV data export",
         route = "digital_ruler?importMode=true",
         icon = Icons.Default.Scale,
         testTag = "tool_item_digital_ruler",

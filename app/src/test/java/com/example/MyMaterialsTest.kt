@@ -1,6 +1,9 @@
 package com.example
 
+import com.example.data.materials.ChemicalItem
 import com.example.data.materials.ChemicalMaterial
+import com.example.data.materials.PubChemNetworkClient
+import com.example.data.materials.PubChemProperty
 import com.example.ui.materials.MyMaterialsViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -22,13 +25,43 @@ class MyMaterialsTest {
             manufacturer = "Sigma-Aldrich",
             molarMass = 58.44,
             casNumber = "7647-14-5",
-            structureSmiles = "[Na+].[Cl-]"
+            structureSmiles = "[Na+].[Cl-]",
+            quantity = "500",
+            unit = "g"
         )
 
         assertEquals("Sodium Chloride", material.name)
         assertEquals("7647-14-5", material.casNumber)
         assertEquals(58.44, material.molarMass, 0.001)
         assertEquals("[Na+].[Cl-]", material.structureSmiles)
+        assertEquals("500", material.quantity)
+        assertEquals("g", material.unit)
+        assertEquals("500 g", material.formattedStock())
+    }
+
+    @Test
+    fun testChemicalItemTypealiasAndStructureImageUrl() {
+        val item = ChemicalItem(
+            name = "Ethanol",
+            casNumber = "64-17-5",
+            structureSmiles = "CCO",
+            quantity = "2.5",
+            unit = "L"
+        )
+        assertEquals("2.5 L", item.formattedStock())
+        val imageUrl = PubChemNetworkClient.buildStructureImageUrl(item.structureSmiles, item.casNumber)
+        assertEquals("https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/CCO/PNG", imageUrl)
+    }
+
+    @Test
+    fun testPubChemPropertyBestSmilesFallback() {
+        val prop = PubChemProperty(
+            title = "Acetone",
+            molecularWeight = "58.08",
+            connectivitySmiles = "CC(=O)C"
+        )
+        assertEquals("CC(=O)C", prop.bestSmiles())
+        assertEquals(58.08, prop.parseMolarMass(), 0.001)
     }
 
     @Test

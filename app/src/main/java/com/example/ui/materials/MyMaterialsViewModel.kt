@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.db.DatabaseProvider
 import com.example.data.materials.ChemicalMaterial
 import com.example.data.materials.MaterialsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +31,14 @@ sealed interface PubChemFetchState {
     data class Error(val message: String) : PubChemFetchState
 }
 
+enum class MaterialSortOption(val label: String) {
+    RECENT("Recent"),
+    NAME("Name"),
+    CAS("CAS"),
+    MOLAR_MASS("Molar Mass"),
+    QUANTITY("Quantity")
+}
+
 class MyMaterialsViewModel(
     application: Application,
     private val repository: MaterialsRepository
@@ -43,6 +52,8 @@ class MyMaterialsViewModel(
     )
 
     companion object {
+        const val FALLBACK_ERROR_MESSAGE = "Lookup failed, please fill details manually"
+
         fun provideFactory(application: Application): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -55,32 +66,51 @@ class MyMaterialsViewModel(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    private val _sortOption = MutableStateFlow(MaterialSortOption.RECENT)
+    val sortOption: StateFlow<MaterialSortOption> = _sortOption.asStateFlow()
+
     private val _fetchState = MutableStateFlow<PubChemFetchState>(PubChemFetchState.Idle)
     val fetchState: StateFlow<PubChemFetchState> = _fetchState.asStateFlow()
 
-    private val _userMessage = MutableSharedFlow<String>()
+    private val _userMessage = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
 
-    val materials: StateFlow<List<ChemicalMaterial>> = repository.materials
-        .combine(_searchQuery) { list, query ->
-            if (query.isBlank()) {
-                list
-            } else {
-                val q = query.trim().lowercase()
-                list.filter {
-                    it.name.lowercase().contains(q) ||
+    val materials: StateFlow<List<ChemicalMaterial>> = combine(
+        repository.materials,
+        _searchQuery,
+        _sortOption
+    ) { list, query, sort ->
+        val filtered = if (query.isBlank()) {
+            list
+        } else {
+            val q = query.trim().lowercase()
+            list.filter {
+                it.name.lowercase().contains(q) ||
                     it.casNumber.lowercase().contains(q) ||
-                    it.manufacturer.lowercase().contains(q)
-                }
+                    it.manufacturer.lowercase().contains(q) ||
+                    it.structureSmiles.lowercase().contains(q) ||
+                    it.formattedStock().lowercase().contains(q)
             }
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+        }
+        when (sort) {
+            MaterialSortOption.RECENT -> filtered.sortedByDescending { it.createdAt }
+            MaterialSortOption.NAME -> filtered.sortedBy { it.name.lowercase() }
+            MaterialSortOption.CAS -> filtered.sortedBy { it.casNumber.ifBlank { "zzzz" } }
+            MaterialSortOption.MOLAR_MASS -> filtered.sortedByDescending { it.molarMass }
+            MaterialSortOption.QUANTITY -> filtered.sortedByDescending { it.quantity.toDoubleOrNull() ?: 0.0 }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
+    }
+
+    fun onSortOptionSelected(option: MaterialSortOption) {
+        _sortOption.value = option
     }
 
     fun resetFetchState() {
@@ -91,27 +121,44 @@ class MyMaterialsViewModel(
         val trimmed = casNumber.trim()
         if (trimmed.isBlank()) {
             _fetchState.value = PubChemFetchState.Error("Please enter a CAS number first")
+            viewModelScope.launch {
+                _userMessage.emit("Please enter a CAS number first")
+            }
             return
         }
 
         viewModelScope.launch {
             _fetchState.value = PubChemFetchState.Loading
-            repository.fetchFromPubChem(trimmed)
-                .onSuccess { prop ->
-                    val title = prop.title ?: prop.iupacName ?: ""
-                    val molarMass = prop.parseMolarMass()
-                    val smiles = prop.bestSmiles()
-                    _fetchState.value = PubChemFetchState.Success(
-                        title = title,
-                        molarMass = molarMass,
-                        smiles = smiles
-                    )
-                    _userMessage.emit("Auto-filled details for $title")
-                }
-                .onFailure { error ->
-                    val msg = error.localizedMessage ?: "Failed to find compound for CAS: $trimmed"
-                    _fetchState.value = PubChemFetchState.Error(msg)
-                }
+            try {
+                repository.fetchFromPubChem(trimmed)
+                    .onSuccess { prop ->
+                        val title = (prop.title?.takeIf { it.isNotBlank() } ?: prop.iupacName).orEmpty().trim()
+                        val molarMass = prop.parseMolarMass()
+                        val smiles = prop.bestSmiles()
+
+                        if (title.isBlank() && molarMass <= 0.0 && smiles.isBlank()) {
+                            _fetchState.value = PubChemFetchState.Error(FALLBACK_ERROR_MESSAGE)
+                            _userMessage.emit(FALLBACK_ERROR_MESSAGE)
+                        } else {
+                            _fetchState.value = PubChemFetchState.Success(
+                                title = title,
+                                molarMass = molarMass,
+                                smiles = smiles
+                            )
+                            val label = title.ifBlank { trimmed }
+                            _userMessage.emit("Auto-filled details for $label")
+                        }
+                    }
+                    .onFailure {
+                        _fetchState.value = PubChemFetchState.Error(FALLBACK_ERROR_MESSAGE)
+                        _userMessage.emit(FALLBACK_ERROR_MESSAGE)
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _fetchState.value = PubChemFetchState.Error(FALLBACK_ERROR_MESSAGE)
+                _userMessage.emit(FALLBACK_ERROR_MESSAGE)
+            }
         }
     }
 

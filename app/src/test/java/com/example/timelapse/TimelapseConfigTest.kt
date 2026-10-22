@@ -52,4 +52,18 @@ class TimelapseConfigTest {
         assertEquals(com.example.timelapse.model.TimelapseFocusMode.INFINITY, infinityConfig.focusMode)
         assertEquals("Infinity (Far)", infinityConfig.focusMode.displayName)
     }
+
+    @Test
+    fun testOutputFpsVideoDurationCalculation() {
+        // 360 photos (10s interval over 60m)
+        val config24 = TimelapseConfig(intervalSeconds = 10, durationMinutes = 60, outputFps = 24)
+        assertEquals(360, config24.totalPhotos)
+        assertEquals(15.0f, config24.estimatedVideoSeconds, 0.01f)
+
+        val config30 = TimelapseConfig(intervalSeconds = 10, durationMinutes = 60, outputFps = 30)
+        assertEquals(12.0f, config30.estimatedVideoSeconds, 0.01f)
+
+        val config60 = TimelapseConfig(intervalSeconds = 10, durationMinutes = 60, outputFps = 60)
+        assertEquals(6.0f, config60.estimatedVideoSeconds, 0.01f)
+    }
 }

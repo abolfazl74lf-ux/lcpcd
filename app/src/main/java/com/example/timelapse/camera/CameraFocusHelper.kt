@@ -85,4 +85,53 @@ object CameraFocusHelper {
             Log.e(TAG, "Failed to apply focus mode $focusMode: ${e.message}", e)
         }
     }
+
+    /**
+     * Applies a normalized manual focus distance in `[0.0f, 1.0f]` to the CameraX [cameraControl],
+     * where `0.0f` corresponds to Infinity focus (`0.0` diopters) and `1.0f` corresponds to
+     * Closest Macro focus (`LENS_INFO_MINIMUM_FOCUS_DISTANCE` diopters).
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun applyManualFocusDistance(
+        cameraControl: CameraControl,
+        cameraInfo: CameraInfo? = null,
+        normalizedFocusDistance: Float
+    ) {
+        try {
+            val clamped = normalizedFocusDistance.coerceIn(0.0f, 1.0f)
+            val camera2Control = Camera2CameraControl.from(cameraControl)
+            val builder = CaptureRequestOptions.Builder()
+
+            builder.setCaptureRequestOption(
+                CaptureRequest.CONTROL_AF_MODE,
+                CaptureRequest.CONTROL_AF_MODE_OFF
+            )
+
+            var maxDiopters = 10.0f
+            if (cameraInfo != null) {
+                try {
+                    val camera2Info = Camera2CameraInfo.from(cameraInfo)
+                    val minFocusDistance = camera2Info.getCameraCharacteristic(
+                        CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE
+                    )
+                    if (minFocusDistance != null && minFocusDistance > 0f) {
+                        maxDiopters = minFocusDistance
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to query minimum focus distance: ${e.message}")
+                }
+            }
+
+            val focusDiopters = clamped * maxDiopters
+            builder.setCaptureRequestOption(
+                CaptureRequest.LENS_FOCUS_DISTANCE,
+                focusDiopters
+            )
+
+            camera2Control.setCaptureRequestOptions(builder.build())
+            Log.d(TAG, "Applied manual focus distance: $clamped ($focusDiopters diopters)")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply manual focus distance $normalizedFocusDistance: ${e.message}", e)
+        }
+    }
 }

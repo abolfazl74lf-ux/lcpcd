@@ -21,9 +21,16 @@ import com.example.model.ChemicalTool
 import com.example.model.DrawnPath
 import com.example.model.SchematicItem
 import com.example.model.Sticker
+import com.example.ui.chemschem.ArrowType
 import com.example.ui.chemschem.ImportedMolecule
+import com.example.ui.chemschem.VectorArrow
 import com.example.ui.drawCurvedArrowOnAndroidCanvas
 import com.example.ui.drawScalableArrowOnAndroidCanvas
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 object SchematicExporter {
 
@@ -398,9 +405,10 @@ object SchematicExporter {
         stickers: List<Sticker>,
         context: Context,
         drawnPaths: List<DrawnPath> = emptyList(),
-        importedMolecules: List<ImportedMolecule> = emptyList()
+        importedMolecules: List<ImportedMolecule> = emptyList(),
+        vectorArrows: List<VectorArrow> = emptyList()
     ): Bitmap? {
-        if (stickers.isEmpty() && drawnPaths.isEmpty() && importedMolecules.isEmpty()) return null
+        if (stickers.isEmpty() && drawnPaths.isEmpty() && importedMolecules.isEmpty() && vectorArrows.isEmpty()) return null
 
         val density = context.resources.displayMetrics.density
         val padding = 80f
@@ -458,14 +466,28 @@ object SchematicExporter {
         }
 
         for (molecule in importedMolecules) {
+            val scaledW = molecule.bitmap.width * molecule.scale
+            val scaledH = molecule.bitmap.height * molecule.scale
             val molMinX = molecule.offset.x
-            val molMaxX = molecule.offset.x + molecule.bitmap.width
+            val molMaxX = molecule.offset.x + scaledW
             val molMinY = molecule.offset.y
-            val molMaxY = molecule.offset.y + molecule.bitmap.height
+            val molMaxY = molecule.offset.y + scaledH
             if (molMinX < minX) minX = molMinX
             if (molMaxX > maxX) maxX = molMaxX
             if (molMinY < minY) minY = molMinY
             if (molMaxY > maxY) maxY = molMaxY
+        }
+
+        for (arrow in vectorArrows) {
+            val pad = 40f
+            val aMinX = minOf(arrow.start.x, arrow.end.x) - pad
+            val aMaxX = maxOf(arrow.start.x, arrow.end.x) + pad
+            val aMinY = minOf(arrow.start.y, arrow.end.y) - pad
+            val aMaxY = maxOf(arrow.start.y, arrow.end.y) + pad
+            if (aMinX < minX) minX = aMinX
+            if (aMaxX > maxX) maxX = aMaxX
+            if (aMinY < minY) minY = aMinY
+            if (aMaxY > maxY) maxY = aMaxY
         }
 
         if (minX == Float.MAX_VALUE || maxX == Float.MIN_VALUE) {
@@ -640,12 +662,124 @@ object SchematicExporter {
             }
         }
 
-        // Draw imported 2D molecules (transparent bitmaps)
+        // Draw imported 2D molecules (transparent bitmaps) with scale and rotation
         val molPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         for (molecule in importedMolecules) {
             val destX = molecule.offset.x - minX + padding
             val destY = molecule.offset.y - minY + padding
-            canvas.drawBitmap(molecule.bitmap.asAndroidBitmap(), destX, destY, molPaint)
+            val bmp = molecule.bitmap.asAndroidBitmap()
+            canvas.save()
+            canvas.translate(destX, destY)
+            canvas.scale(molecule.scale, molecule.scale)
+            canvas.rotate(molecule.rotation, bmp.width / 2f, bmp.height / 2f)
+            canvas.drawBitmap(bmp, 0f, 0f, molPaint)
+            canvas.restore()
+        }
+
+        // Draw dynamic vector arrows
+        val arrowStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#0F172A")
+            strokeWidth = 4f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            style = Paint.Style.STROKE
+        }
+        val arrowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#0F172A")
+            style = Paint.Style.FILL_AND_STROKE
+            strokeWidth = 2.5f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val headLength = 24f
+        val headAngle = Math.toRadians(28.0).toFloat()
+
+        for (arrow in vectorArrows) {
+            val sx = arrow.start.x - minX + padding
+            val sy = arrow.start.y - minY + padding
+            val ex = arrow.end.x - minX + padding
+            val ey = arrow.end.y - minY + padding
+            val dx = ex - sx
+            val dy = ey - sy
+            val dist = sqrt(dx * dx + dy * dy)
+            if (dist < 6f) continue
+
+            when (arrow.type) {
+                ArrowType.REACTION_STRAIGHT -> {
+                    val angle = atan2(dy, dx)
+                    val shaftEndX = ex - cos(angle) * (headLength * 0.45f)
+                    val shaftEndY = ey - sin(angle) * (headLength * 0.45f)
+                    canvas.drawLine(sx, sy, shaftEndX, shaftEndY, arrowStrokePaint)
+
+                    val wing1X = ex - headLength * cos(angle - headAngle)
+                    val wing1Y = ey - headLength * sin(angle - headAngle)
+                    val wing2X = ex - headLength * cos(angle + headAngle)
+                    val wing2Y = ey - headLength * sin(angle + headAngle)
+                    val headPath = android.graphics.Path().apply {
+                        moveTo(ex, ey)
+                        lineTo(wing1X, wing1Y)
+                        lineTo(wing2X, wing2Y)
+                        close()
+                    }
+                    canvas.drawPath(headPath, arrowFillPaint)
+                }
+
+                ArrowType.REACTION_EQUILIBRIUM -> {
+                    val angle = atan2(dy, dx)
+                    val nx = -sin(angle)
+                    val ny = cos(angle)
+                    val gap = 6f
+                    val harpoonLen = 20f
+                    val harpoonAngle = Math.toRadians(30.0).toFloat()
+
+                    val topStartX = sx + nx * gap
+                    val topStartY = sy + ny * gap
+                    val topEndX = ex + nx * gap
+                    val topEndY = ey + ny * gap
+                    canvas.drawLine(topStartX, topStartY, topEndX, topEndY, arrowStrokePaint)
+                    val topBarbX = topEndX - harpoonLen * cos(angle - harpoonAngle)
+                    val topBarbY = topEndY - harpoonLen * sin(angle - harpoonAngle)
+                    canvas.drawLine(topEndX, topEndY, topBarbX, topBarbY, arrowStrokePaint)
+
+                    val botStartX = sx - nx * gap
+                    val botStartY = sy - ny * gap
+                    val botEndX = ex - nx * gap
+                    val botEndY = ey - ny * gap
+                    canvas.drawLine(botEndX, botEndY, botStartX, botStartY, arrowStrokePaint)
+                    val revAngle = angle + PI.toFloat()
+                    val botBarbX = botStartX - harpoonLen * cos(revAngle - harpoonAngle)
+                    val botBarbY = botStartY - harpoonLen * sin(revAngle - harpoonAngle)
+                    canvas.drawLine(botStartX, botStartY, botBarbX, botBarbY, arrowStrokePaint)
+                }
+
+                ArrowType.MECHANISM_CURVED -> {
+                    val midX = (sx + ex) * 0.5f
+                    val midY = (sy + ey) * 0.5f
+                    val nx = -dy / dist
+                    val ny = dx / dist
+                    val ctrlX = midX + nx * (dist * 0.35f)
+                    val ctrlY = midY + ny * (dist * 0.35f)
+
+                    val curvePath = android.graphics.Path().apply {
+                        moveTo(sx, sy)
+                        quadTo(ctrlX, ctrlY, ex, ey)
+                    }
+                    canvas.drawPath(curvePath, arrowStrokePaint)
+
+                    val tangentAngle = atan2(ey - ctrlY, ex - ctrlX)
+                    val wing1X = ex - headLength * cos(tangentAngle - headAngle)
+                    val wing1Y = ey - headLength * sin(tangentAngle - headAngle)
+                    val wing2X = ex - headLength * cos(tangentAngle + headAngle)
+                    val wing2Y = ey - headLength * sin(tangentAngle + headAngle)
+                    val headPath = android.graphics.Path().apply {
+                        moveTo(ex, ey)
+                        lineTo(wing1X, wing1Y)
+                        lineTo(wing2X, wing2Y)
+                        close()
+                    }
+                    canvas.drawPath(headPath, arrowFillPaint)
+                }
+            }
         }
 
         return outputBitmap

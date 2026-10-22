@@ -39,9 +39,9 @@ data class ColorCorrectionFactors(
     val timestamp: Long = 0L
 ) {
     fun calibrateRgb(rawR: Int, rawG: Int, rawB: Int): Triple<Int, Int, Int> {
-        val calR = (rawR * factorR).roundToInt().coerceIn(0, 255)
-        val calG = (rawG * factorG).roundToInt().coerceIn(0, 255)
-        val calB = (rawB * factorB).roundToInt().coerceIn(0, 255)
+        val calR = (rawR * factorR + 1e-9).roundToInt().coerceIn(0, 255)
+        val calG = (rawG * factorG + 1e-9).roundToInt().coerceIn(0, 255)
+        val calB = (rawB * factorB + 1e-9).roundToInt().coerceIn(0, 255)
         return Triple(calR, calG, calB)
     }
 
@@ -50,16 +50,17 @@ data class ColorCorrectionFactors(
         val rawG = (rawColor.green * 255f).roundToInt()
         val rawB = (rawColor.blue * 255f).roundToInt()
         val (calR, calG, calB) = calibrateRgb(rawR, rawG, rawB)
-        return Color(calR / 255f, calG / 255f, calB / 255f, rawColor.alpha)
+        return Color(calR, calG, calB, (rawColor.alpha * 255f).roundToInt().coerceIn(0, 255))
     }
 }
 
 data class CameraCalibrationSettings(
     val selectedLens: CameraLensOption = CameraLensOption.BACK_STANDARD,
     val brightness: Float = 0f, // -2.0 EV to +2.0 EV
-    val contrast: Float = 1.0f, // 0.5x to 2.0x (1.0 = neutral)
-    val colorTemperature: Float = 5500f, // 2500K to 10000K, 5500K daylight neutral
+    val contrast: Float = 1.0f, // Legacy compatibility
+    val colorTemperature: Float = 5500f, // Legacy compatibility
     val applySoftwareNormalization: Boolean = false,
+    val isAeAwbLocked: Boolean = false,
     val correctionFactors: ColorCorrectionFactors = ColorCorrectionFactors()
 )
 
@@ -148,13 +149,18 @@ class ColorMeterViewModel(application: Application) : AndroidViewModel(applicati
         saveCalibrationToPrefs(_calibrationSettings.value)
     }
 
+    fun setAeAwbLocked(locked: Boolean) {
+        _calibrationSettings.update { it.copy(isAeAwbLocked = locked) }
+        saveCalibrationToPrefs(_calibrationSettings.value)
+    }
+
     /**
      * Calculates device-agnostic correction factors based on a blank/white reference target:
      * factor_R = 255.0 / R_ref
      * factor_G = 255.0 / G_ref
      * factor_B = 255.0 / B_ref
      *
-     * Automatically enables [applySoftwareNormalization] and commits to SharedPreferences.
+     * Automatically enables [applySoftwareNormalization], locks AE/AWB, and commits to SharedPreferences.
      */
     fun captureWhiteReference(rRef: Int, gRef: Int, bRef: Int) {
         val clampedR = max(1, rRef.coerceIn(0, 255))
@@ -179,7 +185,8 @@ class ColorMeterViewModel(application: Application) : AndroidViewModel(applicati
         _calibrationSettings.update {
             it.copy(
                 correctionFactors = factors,
-                applySoftwareNormalization = true
+                applySoftwareNormalization = true,
+                isAeAwbLocked = true
             )
         }
         saveCalibrationToPrefs(_calibrationSettings.value)
@@ -236,6 +243,7 @@ class ColorMeterViewModel(application: Application) : AndroidViewModel(applicati
         val contrast = prefs.getFloat("contrast", 1.0f)
         val colorTemp = prefs.getFloat("color_temperature", 5500f)
         val applyNorm = prefs.getBoolean("apply_normalization", false)
+        val aeAwbLocked = prefs.getBoolean("ae_awb_locked", false)
         val isCalibrated = prefs.getBoolean("is_calibrated", false)
         val factorR = prefs.getFloat("factor_r", 1.0f).toDouble()
         val factorG = prefs.getFloat("factor_g", 1.0f).toDouble()
@@ -262,6 +270,7 @@ class ColorMeterViewModel(application: Application) : AndroidViewModel(applicati
             contrast = contrast,
             colorTemperature = colorTemp,
             applySoftwareNormalization = applyNorm,
+            isAeAwbLocked = aeAwbLocked,
             correctionFactors = factors
         )
     }
@@ -273,6 +282,7 @@ class ColorMeterViewModel(application: Application) : AndroidViewModel(applicati
             .putFloat("contrast", settings.contrast)
             .putFloat("color_temperature", settings.colorTemperature)
             .putBoolean("apply_normalization", settings.applySoftwareNormalization)
+            .putBoolean("ae_awb_locked", settings.isAeAwbLocked)
             .putBoolean("is_calibrated", settings.correctionFactors.isCalibrated)
             .putFloat("factor_r", settings.correctionFactors.factorR.toFloat())
             .putFloat("factor_g", settings.correctionFactors.factorG.toFloat())

@@ -1,57 +1,58 @@
 package com.example.ui.calculators.phstrip
 
-import androidx.compose.material.icons.outlined.Info
-import com.example.ui.components.*
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.*
-import com.example.ui.components.ShareAction
-
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import android.graphics.Rect
-import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.PhAnalyzerTheoryContent
+import com.example.ui.components.ShareAction
 import com.example.ui.dashboard.DashboardViewModel
 import com.example.ui.dashboard.LocalDashboardViewModel
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.PrimaryPurple
 import com.example.ui.theme.TextDark
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,32 +62,34 @@ fun PhStripScreen(
     dashboardViewModel: DashboardViewModel = LocalDashboardViewModel.current
 ) {
     val context = LocalContext.current
-    val references by viewModel.references.collectAsStateWithLifecycle()
+    val profiles = viewModel.profiles
+    val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
+    val activeProfile = profiles.find { it.id == activeProfileId }
+
     val sampleColors by viewModel.sampleColors.collectAsStateWithLifecycle()
     val predictionResult by viewModel.predictionResult.collectAsStateWithLifecycle()
-    val isCalibrated by viewModel.isCalibrated.collectAsStateWithLifecycle()
     val sampleBitmap by viewModel.sampleBitmap.collectAsStateWithLifecycle()
-    val sampleRois by viewModel.sampleRois.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
 
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("ph_strip_analyzer")
+    // Screen 1 State: Profile Search & New Profile Dialog
+    var searchQuery by remember { mutableStateOf("") }
+    var showNewProfileDialog by remember { mutableStateOf(false) }
+    var newProfileNameInput by remember { mutableStateOf("") }
 
+    // Screen 2 State: Analyzer Tabs & Interactive Calibration Editor
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var demoMenuExpanded by remember { mutableStateOf(false) }
     var showInteractiveCalibration by remember { mutableStateOf(false) }
+    var editingPhValue by remember { mutableStateOf<Float?>(null) }
+    var showTheorySheet by remember { mutableStateOf(false) }
 
     var analysisMessage by remember { mutableStateOf<String?>(null) }
     val roiCenters = remember { mutableStateListOf<Offset>() }
     var selectedRoiSize by remember { mutableIntStateOf(100) }
 
     LaunchedEffect(sampleBitmap) {
-        if (sampleBitmap != null) {
-            roiCenters.clear()
-            analysisMessage = null
-        } else {
-            roiCenters.clear()
-        }
+        roiCenters.clear()
+        analysisMessage = null
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -105,71 +108,284 @@ fun PhStripScreen(
                 }
                 viewModel.setSampleBitmap(bitmap)
             } catch (e: Exception) {
-                // Ignore or handled via errorMessage
+                // Handled via errorMessage
             }
         }
     }
 
-    if (showInteractiveCalibration) {
-        InteractiveCalibrationScreen(
-            viewModel = viewModel,
-            onBack = { showInteractiveCalibration = false }
-        )
-        return
-    }
-
-        var showTheorySheet by remember { mutableStateOf(false) }
-
     if (showTheorySheet) {
-        @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showTheorySheet = false }) {
+        ModalBottomSheet(onDismissRequest = { showTheorySheet = false }) {
             PhAnalyzerTheoryContent()
         }
     }
 
+    // -------------------------------------------------------------------------
+    // SCREEN 1: PROFILE SELECTION (LANDING PAGE)
+    // -------------------------------------------------------------------------
+    if (activeProfile == null) {
+        val filteredProfiles = remember(profiles.toList(), searchQuery) {
+            if (searchQuery.isBlank()) {
+                profiles.toList()
+            } else {
+                profiles.filter { it.name.contains(searchQuery, ignoreCase = true) }
+            }
+        }
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "pH Strip Profiles",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("ph_profiles_back_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showTheorySheet = true }) {
+                            Icon(Icons.Outlined.Info, contentDescription = "Theory")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        newProfileNameInput = ""
+                        showNewProfileDialog = true
+                    },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("+ New Empty Profile", fontWeight = FontWeight.Bold) },
+                    containerColor = PrimaryPurple,
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("new_empty_profile_fab")
+                )
+            },
+            containerColor = BackgroundLight
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search pH strip profiles (e.g., Universal 0-14, 0-7)...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ph_profiles_search_bar")
+                )
+
+                if (filteredProfiles.isEmpty()) {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Palette,
+                                contentDescription = null,
+                                tint = PrimaryPurple.copy(alpha = 0.6f),
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Text(
+                                text = "No matching pH strip profiles",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TextDark
+                            )
+                            Button(
+                                onClick = {
+                                    newProfileNameInput = ""
+                                    showNewProfileDialog = true
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)
+                            ) {
+                                Text("+ New Empty Profile")
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        items(filteredProfiles, key = { it.id }) { profile ->
+                            PhStripProfileCard(
+                                profile = profile,
+                                onSelect = {
+                                    selectedTabIndex = 0
+                                    analysisMessage = null
+                                    viewModel.selectProfile(profile)
+                                },
+                                onDelete = {
+                                    viewModel.deleteProfile(profile.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showNewProfileDialog) {
+            AlertDialog(
+                onDismissRequest = { showNewProfileDialog = false },
+                title = { Text("Create New Empty Profile", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Enter a name for your custom pH strip brand or range (e.g., \"Merck 4.0-7.0\" or \"Custom Strip 1-14\"):",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = newProfileNameInput,
+                            onValueChange = { newProfileNameInput = it },
+                            label = { Text("Profile Name") },
+                            placeholder = { Text("My Custom Brand 0-7") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("new_profile_name_input")
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val created = viewModel.createEmptyProfile(newProfileNameInput)
+                            showNewProfileDialog = false
+                            selectedTabIndex = 1 // Open Calibration tab so user can add points immediately
+                            viewModel.selectProfile(created)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)
+                    ) {
+                        Text("Create & Open")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showNewProfileDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+        return
+    }
+
+    // -------------------------------------------------------------------------
+    // INTERACTIVE ROI CALIBRATION EDITOR (FULL SCREEN MODAL)
+    // -------------------------------------------------------------------------
+    if (showInteractiveCalibration) {
+        InteractiveCalibrationScreen(
+            viewModel = viewModel,
+            activeProfile = activeProfile,
+            initialPhValue = editingPhValue,
+            onSaveCalibrationPoint = { newPoint ->
+                viewModel.upsertCalibrationPoint(activeProfile, newPoint)
+            },
+            onBack = {
+                showInteractiveCalibration = false
+                editingPhValue = null
+            }
+        )
+        return
+    }
+
+    BackHandler {
+        viewModel.selectProfile(null)
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 2: ANALYZER TOOL (STICKY LAYOUT & CALIBRATION TAB)
+    // -------------------------------------------------------------------------
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "4-Row pH Strip Analyzer",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
+                    Column {
+                        Text(
+                            text = activeProfile.name,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "4-Row pH Strip Analyzer • ${activeProfile.calibrationPoints.size} pts",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(
-                        onClick = onBack,
+                        onClick = { viewModel.selectProfile(null) },
                         modifier = Modifier.testTag("ph_analyzer_back_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Profiles")
                     }
                 },
                 actions = {
-                    val shareText = predictionResult?.let { res -> "pH Strip Analysis Result\n\nEstimated pH: ${String.format("%.2f", res.predictedPh)}\nMethod: Euclidean Distance Interpolation" } ?: "No pH result calculated"
-                    if (predictionResult != null) { ShareAction(text = shareText) }
-                    IconButton(onClick = { showTheorySheet = true }) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.Info, contentDescription = "Theory")
+                    val shareText = predictionResult?.let { res ->
+                        "pH Strip Analysis Result (${activeProfile.name})\n\nEstimated pH: ${String.format(Locale.US, "%.2f", res.predictedPh)}\nSaved Measurements: ${activeProfile.savedMeasurements.joinToString(", ") { String.format(Locale.US, "%.2f", it) }}"
+                    } ?: "No pH result calculated"
+                    if (predictionResult != null) {
+                        ShareAction(text = shareText)
                     }
-
+                    IconButton(onClick = { showTheorySheet = true }) {
+                        Icon(Icons.Outlined.Info, contentDescription = "Theory")
+                    }
                     IconButton(
-                        onClick = { showInteractiveCalibration = true },
+                        onClick = {
+                            editingPhValue = null
+                            showInteractiveCalibration = true
+                        },
                         modifier = Modifier.testTag("ph_analyzer_calib_action_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.CropFree,
                             contentDescription = "Interactive Calibration (ROI Editor)",
                             tint = PrimaryPurple
-                        )
-                    }
-                    IconButton(
-                        onClick = { dashboardViewModel.toggleFavorite("ph_strip_analyzer") },
-                        modifier = Modifier.testTag("ph_analyzer_favorite_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                            tint = if (isFavorite) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
@@ -185,7 +401,7 @@ fun PhStripScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Top Mode Tabs (Measure Sample vs Calibration Card)
+            // Top Mode Tabs (Measure Sample vs Calibration)
             PrimaryTabRow(
                 selectedTabIndex = selectedTabIndex,
                 containerColor = MaterialTheme.colorScheme.surface
@@ -202,7 +418,7 @@ fun PhStripScreen(
                     onClick = { selectedTabIndex = 1 },
                     text = {
                         Text(
-                            text = "Calibration (${references.size})",
+                            text = "Calibration (${activeProfile.calibrationPoints.size})",
                             fontWeight = FontWeight.SemiBold
                         )
                     },
@@ -212,20 +428,24 @@ fun PhStripScreen(
             }
 
             if (selectedTabIndex == 0) {
-                // -------------------------------------------------------------
-                // TAB 0: MEASURE SAMPLE
-                // -------------------------------------------------------------
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    // Error message banner
-                    if (errorMessage != null) {
-                        item {
+                // =============================================================
+                // TAB 0: MEASURE SAMPLE (SCROLLABLE TOP + STICKY BOTTOM PANEL)
+                // =============================================================
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // 1. SCROLLABLE SAMPLE IMAGE & PAD ROIS AREA (weight(1f))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (errorMessage != null) {
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = errorMessage ?: "",
@@ -235,10 +455,8 @@ fun PhStripScreen(
                                 )
                             }
                         }
-                    }
 
-                    // Toolbar actions: Load Image / Demo Strip / Reset
-                    item {
+                        // Sample Image & Pad ROIs Card
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -307,41 +525,21 @@ fun PhStripScreen(
                                             expanded = demoMenuExpanded,
                                             onDismissRequest = { demoMenuExpanded = false }
                                         ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Acidic Demo (pH 3.0)") },
-                                                onClick = {
-                                                    viewModel.loadDemoSample(3.0)
-                                                    demoMenuExpanded = false
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Weak Acid Demo (pH 5.5)") },
-                                                onClick = {
-                                                    viewModel.loadDemoSample(5.5)
-                                                    demoMenuExpanded = false
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Neutral Demo (pH 7.4)") },
-                                                onClick = {
-                                                    viewModel.loadDemoSample(7.4)
-                                                    demoMenuExpanded = false
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Alkaline Demo (pH 8.8)") },
-                                                onClick = {
-                                                    viewModel.loadDemoSample(8.8)
-                                                    demoMenuExpanded = false
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Strong Base Demo (pH 11.0)") },
-                                                onClick = {
-                                                    viewModel.loadDemoSample(11.0)
-                                                    demoMenuExpanded = false
-                                                }
-                                            )
+                                            listOf(
+                                                "Acidic Demo (pH 3.0)" to 3.0,
+                                                "Weak Acid Demo (pH 5.5)" to 5.5,
+                                                "Neutral Demo (pH 7.4)" to 7.4,
+                                                "Alkaline Demo (pH 8.8)" to 8.8,
+                                                "Strong Base Demo (pH 11.0)" to 11.0
+                                            ).forEach { (label, demoPh) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(label) },
+                                                    onClick = {
+                                                        viewModel.loadDemoSample(demoPh)
+                                                        demoMenuExpanded = false
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
 
@@ -363,7 +561,7 @@ fun PhStripScreen(
                                     1 -> "👆 Tap Row 1 (Green) on the image"
                                     2 -> "👆 Tap Row 2 (Blue) on the image"
                                     3 -> "👆 Tap Row 3 (Pink) on the image"
-                                    else -> "✅ All 4 ROIs placed. Ready to Analyze."
+                                    else -> "✅ All 4 ROIs placed. Tap Analyze pH below."
                                 }
 
                                 Text(
@@ -372,7 +570,6 @@ fun PhStripScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = if (roiCenters.size == 4) Color(0xFF2E7D32) else PrimaryPurple
                                 )
-
 
                                 Row(
                                     modifier = Modifier
@@ -386,11 +583,15 @@ fun PhStripScreen(
                                         FilterChip(
                                             selected = selectedRoiSize == size,
                                             onClick = { selectedRoiSize = size },
-                                            label = { Text(when(size) {
-                                                60 -> "Small (60px)"
-                                                150 -> "Large (150px)"
-                                                else -> "Medium (100px)"
-                                            }) }
+                                            label = {
+                                                Text(
+                                                    when (size) {
+                                                        60 -> "Small (60px)"
+                                                        150 -> "Large (150px)"
+                                                        else -> "Medium (100px)"
+                                                    }
+                                                )
+                                            }
                                         )
                                     }
                                 }
@@ -402,7 +603,7 @@ fun PhStripScreen(
                                     selectedRoiSize = selectedRoiSize,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(340.dp)
+                                        .height(300.dp)
                                 )
 
                                 // Row Legend Indicators
@@ -424,248 +625,265 @@ fun PhStripScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
 
-                                // Analyze Action Button
-                                Button(
-                                    onClick = { 
-                                        if (!isCalibrated || references.isEmpty()) {
-                                            analysisMessage = "Error: Calibration Database is empty. Please calibrate first!"
-                                            return@Button
-                                        }
-                                        val bmp = sampleBitmap ?: return@Button
-                                        // We must scale the UI selectedRoiSize into Bitmap coordinates based on how it's rendered.
-                                        // The overlay uses modifier.fillMaxWidth().height(340.dp) to draw the bitmap with ContentScale.Fit.
-                                        // Wait, the easiest way to scale is to calculate the scale factor:
-                                        // But actually, we don't have the scale factor here. 
-                                        // Let's pass the scale factor out? Or just calculate it locally based on standard sizes.
-                                        // Wait, `PhStripRoiOverlay` knows the scale. Since we don't have the screen width here easily, we can use the same logic:
-                                        val screenWidth = context.resources.displayMetrics.widthPixels - (32 * context.resources.displayMetrics.density)
-                                        val screenHeight = 340 * context.resources.displayMetrics.density
-                                        val scale = minOf(screenWidth / bmp.width.toFloat(), screenHeight / bmp.height.toFloat())
-                                        val roiHalf = (selectedRoiSize / 2f / scale)
-
-                                        
-                                        try {
-                                            val extractedColors = roiCenters.take(4).map { center ->
-                                                val left = (center.x - roiHalf).roundToInt().coerceIn(0, bmp.width - 1)
-                                                val top = (center.y - roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
-                                                val right = (center.x + roiHalf).roundToInt().coerceIn(0, bmp.width - 1)
-                                                val bottom = (center.y + roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
-                                                val rect = Rect(left, top, right, bottom)
-                                                PhColorMath.extractAverageRgb(bmp, rect) ?: throw IllegalArgumentException("ROI out of bounds")
-                                            }
-                                            
-                                            val result = viewModel.predict(extractedColors)
-                                            if (result != null) {
-                                                analysisMessage = "Calculated pH: ${String.format(java.util.Locale.US, "%.2f", result.predictedPh)}"
-                                            } else {
-                                                analysisMessage = "Error: Prediction failed."
-                                            }
-                                        } catch (e: Exception) {
-                                            analysisMessage = "Error: ${e.message}"
-                                        }
-                                    },
-                                    enabled = isCalibrated && roiCenters.size >= 4,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                        // Saved Measurements Log for Active Profile
+                        if (activeProfile.savedMeasurements.isNotEmpty()) {
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("analyze_ph_button")
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Default.AutoGraph, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Analyze pH (k=3 KNN)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                }
-                                
-                                if (analysisMessage != null) {
-                                    Card(
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (analysisMessage!!.startsWith("Error")) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = analysisMessage!!,
-                                            modifier = Modifier.padding(12.dp),
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            text = "Saved Measurements (${activeProfile.savedMeasurements.size})",
+                                            style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (analysisMessage!!.startsWith("Error")) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = PrimaryPurple
                                         )
+                                        TextButton(
+                                            onClick = {
+                                                activeProfile.savedMeasurements.clear()
+                                                viewModel.saveProfilesToPrefs()
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("Clear", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(activeProfile.savedMeasurements.indices.toList()) { idx ->
+                                            val savedVal = activeProfile.savedMeasurements[idx]
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = PrimaryPurple.copy(alpha = 0.1f),
+                                                border = BorderStroke(1.dp, PrimaryPurple.copy(alpha = 0.3f))
+                                            ) {
+                                                Text(
+                                                    text = "#${idx + 1}: pH ${String.format(Locale.US, "%.2f", savedVal)}",
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = PrimaryPurple
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Prediction Results Card
-                    if (predictionResult != null) {
-                        val result = predictionResult!!
-                        val ph = result.predictedPh
+                    // 2. PINNED STICKY BOTTOM BAR: ANALYZE BUTTON + PREDICTED pH & SAVE MEASUREMENT
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 10.dp,
+                        tonalElevation = 3.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sticky_bottom_measurement_dock")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Analyze pH Button (Pinned)
+                            Button(
+                                onClick = {
+                                    if (activeProfile.calibrationPoints.isEmpty()) {
+                                        analysisMessage = "Error: Profile has 0 calibration points. Add points in the Calibration tab!"
+                                        Toast.makeText(context, analysisMessage, Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    val bmp = sampleBitmap ?: return@Button
+                                    val screenWidth = context.resources.displayMetrics.widthPixels - (32 * context.resources.displayMetrics.density)
+                                    val screenHeight = 300 * context.resources.displayMetrics.density
+                                    val scale = minOf(screenWidth / bmp.width.toFloat(), screenHeight / bmp.height.toFloat()).coerceAtLeast(0.01f)
+                                    val roiHalf = (selectedRoiSize / 2f / scale)
 
-                        // pH Classification Color
-                        val phColor = when {
-                            ph <= 3.0 -> Color(0xFFD32F2F)  // Strong Acid: Red
-                            ph <= 5.5 -> Color(0xFFF57C00)  // Weak Acid: Orange
-                            ph <= 7.5 -> Color(0xFF388E3C)  // Neutral: Green
-                            ph <= 9.5 -> Color(0xFF0288D1)  // Mild Alkaline: Blue
-                            else -> Color(0xFF7B1FA2)       // Strong Base: Violet
-                        }
+                                    try {
+                                        val extractedColors = roiCenters.take(4).map { center ->
+                                            val left = (center.x - roiHalf).roundToInt().coerceIn(0, bmp.width - 1)
+                                            val top = (center.y - roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
+                                            val right = (center.x + roiHalf).roundToInt().coerceIn(0, bmp.width - 1)
+                                            val bottom = (center.y + roiHalf).roundToInt().coerceIn(0, bmp.height - 1)
+                                            val rect = Rect(left, top, right.coerceAtLeast(left + 1), bottom.coerceAtLeast(top + 1))
+                                            PhColorMath.extractAverageRgb(bmp, rect) ?: throw IllegalArgumentException("ROI out of bounds")
+                                        }
 
-                        val classification = when {
-                            ph < 3.0 -> "Strongly Acidic"
-                            ph < 6.5 -> "Weakly Acidic"
-                            ph in 6.5..7.5 -> "Neutral"
-                            ph <= 9.0 -> "Mildly Alkaline"
-                            ph <= 11.5 -> "Moderately Alkaline"
-                            else -> "Strongly Alkaline"
-                        }
-
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                                modifier = Modifier.testTag("section_ph_results")
+                                        val result = viewModel.predictForProfile(extractedColors, activeProfile)
+                                        if (result != null) {
+                                            analysisMessage = null
+                                        } else {
+                                            analysisMessage = "Error: Prediction failed."
+                                        }
+                                    } catch (e: Exception) {
+                                        analysisMessage = "Error: ${e.message}"
+                                    }
+                                },
+                                enabled = activeProfile.calibrationPoints.isNotEmpty() && roiCenters.size >= 4,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("analyze_ph_button")
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Text(
-                                        text = "Predicted pH Result",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = PrimaryPurple
-                                    )
+                                Icon(Icons.Default.AutoGraph, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (activeProfile.calibrationPoints.isEmpty()) {
+                                        "Calibrate Profile First (0 pts)"
+                                    } else {
+                                        "Analyze pH (${activeProfile.calibrationPoints.size} Ref Points)"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                            }
 
-                                    // Hero result box
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = phColor.copy(alpha = 0.08f),
-                                        border = androidx.compose.foundation.BorderStroke(1.5.dp, phColor.copy(alpha = 0.3f)),
-                                        modifier = Modifier.fillMaxWidth()
+                            if (analysisMessage != null) {
+                                Text(
+                                    text = analysisMessage!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            // Predicted pH Result / Save Result Card (Pinned at Bottom)
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = BackgroundLight
+                                ),
+                                border = BorderStroke(1.dp, PrimaryPurple.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("section_ph_results")
+                            ) {
+                                val result = predictionResult
+                                if (result == null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(16.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
+                                        Column {
                                             Text(
-                                                text = "pH = ${String.format(java.util.Locale.US, "%.2f", ph)}",
-                                                fontSize = 38.sp,
+                                                text = "Predicted pH Result",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryPurple
+                                            )
+                                            Text(
+                                                text = "Place 4 pad ROIs and tap Analyze pH",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = "--.--",
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    val ph = result.predictedPh
+                                    val phColor = when {
+                                        ph <= 3.0 -> Color(0xFFD32F2F)
+                                        ph <= 5.5 -> Color(0xFFF57C00)
+                                        ph <= 7.5 -> Color(0xFF388E3C)
+                                        ph <= 9.5 -> Color(0xFF0288D1)
+                                        else -> Color(0xFF7B1FA2)
+                                    }
+                                    val classification = when {
+                                        ph < 3.0 -> "Strongly Acidic"
+                                        ph < 6.5 -> "Weakly Acidic"
+                                        ph in 6.5..7.5 -> "Neutral"
+                                        ph <= 9.0 -> "Mildly Alkaline"
+                                        ph <= 11.5 -> "Moderately Alkaline"
+                                        else -> "Strongly Alkaline"
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "pH = ${String.format(Locale.US, "%.2f", ph)}",
+                                                fontSize = 26.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = phColor
                                             )
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = phColor.copy(alpha = 0.18f)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
                                                     text = classification,
-                                                    style = MaterialTheme.typography.labelMedium,
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = phColor,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                    color = phColor
                                                 )
-                                            }
-                                        }
-                                    }
-
-                                    // Measured Strip Pad Swatches
-                                    if (sampleColors.isNotEmpty()) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                        Text(
-                                            text = "Extracted Pad Colors (Mean RGB):",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TextDark
-                                        )
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            sampleColors.forEachIndexed { idx, c ->
-                                                Surface(
-                                                    modifier = Modifier.weight(1f),
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    color = BackgroundLight
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier.padding(8.dp),
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "R$idx",
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = ROW_THEME_COLORS[idx % ROW_THEME_COLORS.size]
-                                                        )
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(32.dp)
-                                                                .clip(RoundedCornerShape(6.dp))
-                                                                .background(Color(c.r, c.g, c.b))
-                                                                .border(1.dp, Color.Black.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                                                        )
-                                                        Text(
-                                                            text = "${c.r},${c.g},${c.b}",
-                                                            fontSize = 9.sp,
-                                                            fontFamily = FontFamily.Monospace,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
+                                                if (sampleColors.size == 4) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        sampleColors.forEach { c ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(12.dp)
+                                                                    .clip(RoundedCornerShape(3.dp))
+                                                                    .background(c.toComposeColor())
+                                                                    .border(0.5.dp, Color.Black.copy(alpha = 0.2f), RoundedCornerShape(3.dp))
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // Nearest Reference Matches (Top 5)
-                                    if (result.distances.isNotEmpty()) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                        Text(
-                                            text = "Closest Calibration References (Euclidean ΔE):",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TextDark
-                                        )
-
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                        Button(
+                                            onClick = {
+                                                val phFloat = ph.toFloat()
+                                                viewModel.saveMeasurementToProfile(activeProfile, phFloat)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Saved pH ${String.format(Locale.US, "%.2f", phFloat)} to ${activeProfile.name}",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                            modifier = Modifier.testTag("save_measurement_button")
                                         ) {
-                                            result.distances.take(5).forEachIndexed { i, entry ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(BackgroundLight)
-                                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = "#${i + 1}  pH ${String.format(java.util.Locale.US, "%.1f", entry.phValue)}",
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 13.sp,
-                                                        color = PrimaryPurple
-                                                    )
-                                                    Text(
-                                                        text = "ΔE = ${String.format(java.util.Locale.US, "%.2f", entry.distance)}",
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontSize = 12.sp,
-                                                        color = TextDark
-                                                    )
-                                                }
-                                            }
+                                            Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Save Measurement", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -674,19 +892,19 @@ fun PhStripScreen(
                     }
                 }
             } else {
-                // -------------------------------------------------------------
-                // TAB 1: CALIBRATION CARD & PRESETS
-                // -------------------------------------------------------------
+                // =============================================================
+                // TAB 1: DYNAMIC PROFILE CALIBRATION LIST & + ADD REFERENCE POINT
+                // =============================================================
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = PrimaryPurple.copy(alpha = 0.08f)),
-                            border = androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryPurple.copy(alpha = 0.35f)),
+                            border = BorderStroke(1.5.dp, PrimaryPurple.copy(alpha = 0.35f)),
                             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                         ) {
                             Column(
@@ -701,99 +919,67 @@ fun PhStripScreen(
                                 ) {
                                     Icon(Icons.Default.CropFree, contentDescription = null, tint = PrimaryPurple)
                                     Text(
-                                        text = "Interactive ROI Calibration Editor",
+                                        text = "Profile Calibration (${activeProfile.name})",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = PrimaryPurple
                                     )
                                 }
                                 Text(
-                                    text = "Replicate Python desktop workflow: load reference charts, drag target bounding boxes over individual color pads, calculate exact RGB/CIELAB coordinates, and calibrate step-by-step.",
+                                    text = "Calibrate custom N-point indicator strips (e.g. 0–7, 1–14, or narrow-range strips). Extract 4 pad colors from a reference chart photo for any pH value.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Button(
-                                    onClick = { showInteractiveCalibration = true },
+                                    onClick = {
+                                        editingPhValue = null
+                                        showInteractiveCalibration = true
+                                    },
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("launch_roi_calibration_editor_button")
+                                        .testTag("add_reference_point_button")
                                 ) {
-                                    Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Open Interactive ROI Calibration", fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("+ Add Reference Point (Interactive ROI Editor)", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
 
                     item {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = "Calibration Database",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PrimaryPurple
-                                )
-                                Text(
-                                    text = "The analyzer uses CIELAB color profiles for each row across calibrated pH values. You can load universal strip presets or calibrate custom indicators.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Text(
+                                text = "Calibrated Points (${activeProfile.calibrationPoints.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TextDark
+                            )
+                            if (activeProfile.calibrationPoints.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        activeProfile.calibrationPoints.clear()
+                                        viewModel.syncEngineWithProfile(activeProfile)
+                                        viewModel.saveProfilesToPrefs()
+                                    }
                                 ) {
-                                    Button(
-                                        onClick = { viewModel.loadPresetUniversalStripCalibration() },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Universal Presets", fontSize = 12.sp)
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = { viewModel.clearReferences() },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.weight(0.7f)
-                                    ) {
-                                        Text("Clear All", fontSize = 12.sp)
-                                    }
+                                    Text("Clear All", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                                 }
                             }
                         }
                     }
 
-                    item {
-                        Text(
-                            text = "Calibrated Points (${references.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextDark
-                        )
-                    }
-
-                    if (references.isEmpty()) {
+                    if (activeProfile.calibrationPoints.isEmpty()) {
                         item {
                             Card(
                                 shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -801,25 +987,37 @@ fun PhStripScreen(
                                         .fillMaxWidth()
                                         .padding(24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "No calibration references stored",
+                                        text = "No calibration reference points in this profile",
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Button(onClick = { viewModel.loadPresetUniversalStripCalibration() }) {
-                                        Text("Load Standard Presets (pH 0-14)")
+                                    Button(
+                                        onClick = {
+                                            editingPhValue = null
+                                            showInteractiveCalibration = true
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)
+                                    ) {
+                                        Text("+ Add Reference Point")
                                     }
                                 }
                             }
                         }
                     } else {
-                        items(references, key = { it.phValue }) { ref ->
+                        items(activeProfile.calibrationPoints, key = { it.phValue }) { point ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 shadowElevation = 1.dp,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        editingPhValue = point.phValue
+                                        showInteractiveCalibration = true
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -837,46 +1035,56 @@ fun PhStripScreen(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = "pH ${String.format(java.util.Locale.US, "%.1f", ref.phValue)}",
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                text = "pH ${String.format(Locale.US, "%.1f", point.phValue)}",
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                 fontWeight = FontWeight.Bold,
                                                 color = PrimaryPurple,
                                                 fontSize = 13.sp
                                             )
                                         }
 
-                                        // Render Lab row colors representation
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            val rgbColors = PhDemoUtils.UNIVERSAL_PRESETS[ref.phValue]
-                                            ref.rowColorsLab.forEachIndexed { i, lab ->
-                                                val swatchColor = if (rgbColors != null && i < rgbColors.size) {
-                                                    Color(rgbColors[i].r, rgbColors[i].g, rgbColors[i].b)
-                                                } else {
-                                                    // Fallback representation
-                                                    val lNorm = (lab[0] / 100.0).toFloat().coerceIn(0f, 1f)
-                                                    Color(lNorm, lNorm, lNorm)
-                                                }
+                                        // Direct RGB Swatches from CalibrationPoint (r0, r1, r2, r3)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf(point.r0, point.r1, point.r2, point.r3).forEach { swatchColor ->
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(20.dp)
-                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .size(22.dp)
+                                                        .clip(RoundedCornerShape(5.dp))
                                                         .background(swatchColor)
-                                                        .border(0.5.dp, Color.Black.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                                        .border(0.5.dp, Color.Black.copy(alpha = 0.25f), RoundedCornerShape(5.dp))
                                                 )
                                             }
                                         }
                                     }
 
-                                    IconButton(
-                                        onClick = { viewModel.deleteReference(ref.phValue) },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete reference",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                editingPhValue = point.phValue
+                                                showInteractiveCalibration = true
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit reference point",
+                                                tint = PrimaryPurple,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.deleteCalibrationPoint(activeProfile, point.phValue)
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete reference point",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -886,5 +1094,102 @@ fun PhStripScreen(
             }
         }
     }
+}
 
+@Composable
+private fun PhStripProfileCard(
+    profile: PhStripProfile,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelect() }
+            .testTag("profile_card_${profile.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextDark
+                    )
+                    val minPh = profile.calibrationPoints.minOfOrNull { it.phValue }
+                    val maxPh = profile.calibrationPoints.maxOfOrNull { it.phValue }
+                    val rangeLabel = if (minPh != null && maxPh != null) {
+                        "Range: pH ${String.format(Locale.US, "%.1f", minPh)} – ${String.format(Locale.US, "%.1f", maxPh)}"
+                    } else {
+                        "Empty Profile (Uncalibrated)"
+                    }
+                    Text(
+                        text = "$rangeLabel • ${profile.calibrationPoints.size} calibration pts • ${profile.savedMeasurements.size} saved",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete Profile",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+
+            if (profile.calibrationPoints.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    profile.calibrationPoints.take(8).forEach { pt ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BackgroundLight
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "${pt.phValue.toInt()}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryPurple
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(pt.r0)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(pt.r2)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

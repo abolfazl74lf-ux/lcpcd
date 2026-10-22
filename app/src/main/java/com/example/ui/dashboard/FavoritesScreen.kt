@@ -29,7 +29,7 @@ fun FavoritesScreen(
     onBack: () -> Unit
 ) {
     val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val favoriteCalculators = categories.flatMap { it.calculators }.filter { favorites.contains(it.route) }
+    val favoriteCalculators = categories.flatMap { it.calculators }.distinctBy { it.route }.filter { favorites.contains(it.route) }
 
     Scaffold(
         topBar = {

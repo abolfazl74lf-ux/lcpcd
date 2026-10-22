@@ -1,15 +1,6 @@
 package com.example.ui.calculators.stopwatch
 
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material.icons.filled.Share
 import android.content.Intent
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.dashboard.LocalDashboardViewModel
-import com.example.ui.theme.OutlineColor
-import androidx.compose.ui.graphics.Color
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,23 +9,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.PrimaryPurple
 import com.example.ui.theme.TextDark
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,11 +43,7 @@ fun StopwatchScreen(
     val subTimers by viewModel.subTimers.collectAsStateWithLifecycle()
     val mainElapsedTime by viewModel.mainElapsedTime.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("stopwatch")
-    
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -74,13 +66,6 @@ fun StopwatchScreen(
                     }) {
                         Icon(Icons.Default.Share, contentDescription = "Share Timer Report")
                     }
-                    IconButton(onClick = { dashboardViewModel.toggleFavorite("stopwatch") }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
-                    }
                 }
             )
         },
@@ -93,9 +78,8 @@ fun StopwatchScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            
             Spacer(modifier = Modifier.height(24.dp))
-            
+
             // Main Timer Display
             Box(
                 modifier = Modifier
@@ -127,7 +111,7 @@ fun StopwatchScreen(
                         contentDescription = if (isRunning) "Pause" else "Start"
                     )
                 }
-                
+
                 // Lap Button
                 FilledTonalButton(
                     onClick = { viewModel.addLap() },
@@ -148,7 +132,7 @@ fun StopwatchScreen(
             }
 
             Spacer(modifier = Modifier.height(32.dp))
-            
+
             if (subTimers.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -180,7 +164,7 @@ fun StopwatchScreen(
                     SubTimerRow(
                         subTimer = subTimer,
                         globalTickState = globalTickState,
-                        formatTimeSeconds = viewModel::formatTimeSeconds,
+                        formatTimeSeconds = ::formatConcurrentTimerSeconds,
                         onNameChange = { newName -> viewModel.updateSubTimerName(subTimer.id, newName) },
                         onToggle = { viewModel.toggleSubTimer(subTimer.id) },
                         onRemove = { viewModel.removeSubTimer(subTimer.id) }
@@ -195,13 +179,31 @@ fun StopwatchScreen(
 fun MainTimerDisplay(viewModel: StopwatchViewModel) {
     val mainElapsedTime by viewModel.mainElapsedTime.collectAsStateWithLifecycle()
     Text(
-        text = viewModel.formatTime(mainElapsedTime),
+        text = formatMainStopwatchTime(mainElapsedTime),
         fontSize = 64.sp,
         fontWeight = FontWeight.Light,
         fontFamily = FontFamily.Monospace,
         color = PrimaryPurple,
         textAlign = TextAlign.Center
     )
+}
+
+fun formatMainStopwatchTime(millis: Long): String {
+    val totalSeconds = millis / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
+fun formatConcurrentTimerSeconds(seconds: Long): String {
+    val minutes = seconds / 60
+    val remainingSeconds = seconds % 60
+    return String.format(Locale.US, "%02d:%02d", minutes, remainingSeconds)
 }
 
 @Composable
@@ -224,7 +226,7 @@ fun SubTimerRow(
             totalMillis / 1000
         }
     }
-    
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -251,9 +253,9 @@ fun SubTimerRow(
                 ),
                 shape = RoundedCornerShape(8.dp)
             )
-            
+
             Spacer(modifier = Modifier.width(16.dp))
-            
+
             Text(
                 text = formatTimeSeconds(elapsedSeconds),
                 fontSize = 20.sp,
@@ -274,7 +276,7 @@ fun SubTimerRow(
 
             IconButton(onClick = onRemove) {
                 Icon(
-                    imageVector = Icons.Default.Delete,
+                    imageVector = if (subTimer.isRunning) Icons.Default.Delete else Icons.Default.Delete,
                     contentDescription = "Delete",
                     tint = Color.Red.copy(alpha = 0.8f)
                 )
