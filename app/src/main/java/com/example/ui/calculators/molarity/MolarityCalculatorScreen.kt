@@ -29,10 +29,13 @@ import com.example.ui.components.ShareAction
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,10 +49,6 @@ fun MolarityCalculatorScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("molarity")
-    
     var showTheorySheet by remember { mutableStateOf(false) }
 
     val sendToTapeAction = {
@@ -74,7 +73,17 @@ fun MolarityCalculatorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (importMode) "Molarity (Tape Mode)" else "Molarity Calculator") },
+                title = {
+                    Text(
+                        text = if (importMode) "Molarity (Tape Mode)" else "Molarity Calculator",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -102,13 +111,6 @@ fun MolarityCalculatorScreen(
                         Icon(androidx.compose.material.icons.Icons.Outlined.Info, contentDescription = "Theory")
                     }
 
-                    IconButton(onClick = { dashboardViewModel.toggleFavorite("molarity") }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
-                    }
                     IconButton(onClick = { viewModel.clearAll() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Clear All")
                     }
@@ -172,7 +174,7 @@ fun MolarityCalculatorScreen(
                         text = "Omni-directional: Enter any known values. Missing fields will auto-calculate instantly (highlighted in bold).",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -181,9 +183,9 @@ fun MolarityCalculatorScreen(
                 OmniInputRow(
                     label = "Mass",
                     fieldState = uiState.mass,
-                    onValueChange = { v -> viewModel.updateInput { it.copy(mass = v) } },
+                    onValueChange = { v -> viewModel.updateField(MolarityField.MASS, v) },
                     selectedUnit = uiState.massUnit,
-                    units = MassUnit.values(),
+                    units = MassUnit.entries.toTypedArray(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(massUnit = u) } },
                     unitLabel = { it.label }
                 )
@@ -193,9 +195,9 @@ fun MolarityCalculatorScreen(
                 OmniInputRow(
                     label = "Molecular Weight",
                     fieldState = uiState.mw,
-                    onValueChange = { v -> viewModel.updateInput { it.copy(mw = v) } },
+                    onValueChange = { v -> viewModel.updateField(MolarityField.MW, v) },
                     selectedUnit = uiState.mwUnit,
-                    units = MwUnit.values(),
+                    units = MwUnit.entries.toTypedArray(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(mwUnit = u) } },
                     unitLabel = { it.label }
                 )
@@ -205,9 +207,9 @@ fun MolarityCalculatorScreen(
                 OmniInputRow(
                     label = "Volume",
                     fieldState = uiState.volume,
-                    onValueChange = { v -> viewModel.updateInput { it.copy(volume = v) } },
+                    onValueChange = { v -> viewModel.updateField(MolarityField.VOLUME, v) },
                     selectedUnit = uiState.volUnit,
-                    units = VolUnit.values(),
+                    units = VolUnit.entries.toTypedArray(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(volUnit = u) } },
                     unitLabel = { it.label }
                 )
@@ -217,9 +219,9 @@ fun MolarityCalculatorScreen(
                 OmniInputRow(
                     label = "Concentration (m/v)",
                     fieldState = uiState.conc,
-                    onValueChange = { v -> viewModel.updateInput { it.copy(conc = v) } },
+                    onValueChange = { v -> viewModel.updateField(MolarityField.CONC, v) },
                     selectedUnit = uiState.concUnit,
-                    units = ConcUnit.values(),
+                    units = ConcUnit.entries.toTypedArray(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(concUnit = u) } },
                     unitLabel = { it.label }
                 )
@@ -229,9 +231,9 @@ fun MolarityCalculatorScreen(
                 OmniInputRow(
                     label = "Molarity",
                     fieldState = uiState.molarity,
-                    onValueChange = { v -> viewModel.updateInput { it.copy(molarity = v) } },
+                    onValueChange = { v -> viewModel.updateField(MolarityField.MOLARITY, v) },
                     selectedUnit = uiState.molarityUnit,
-                    units = MolUnit.values(),
+                    units = MolUnit.entries.toTypedArray(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(molarityUnit = u) } },
                     unitLabel = { it.label }
                 )
@@ -270,21 +272,37 @@ private fun <T : Enum<T>> OmniInputRow(
     onUnitSelected: (T) -> Unit,
     unitLabel: (T) -> String
 ) {
+    var isFocused by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val textColor = if (fieldState.isCalculated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-        val textWeight = if (fieldState.isCalculated) FontWeight.Bold else FontWeight.Normal
+        val showAsCalculated = fieldState.isCalculated && !isFocused
+        val textColor = if (showAsCalculated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        val textWeight = if (showAsCalculated) FontWeight.Bold else FontWeight.Normal
+        val displayedValue = if (fieldState.isCalculated && isFocused) "" else fieldState.text
 
         OutlinedTextField(
-            value = fieldState.text,
+            value = displayedValue,
             onValueChange = onValueChange,
             label = { Text(label) },
+            placeholder = if (fieldState.isCalculated && fieldState.text.isNotEmpty()) {
+                {
+                    Text(
+                        text = fieldState.text,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { isFocused = it.isFocused },
             textStyle = LocalTextStyle.current.copy(
                 color = textColor,
                 fontWeight = textWeight
@@ -306,10 +324,13 @@ private fun <T : Enum<T>> OmniInputRow(
                 value = unitLabel(selectedUnit),
                 onValueChange = {},
                 readOnly = true,
+                singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                modifier = Modifier.menuAnchor()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
             )
             ExposedDropdownMenu(
                 expanded = expanded,
@@ -321,11 +342,11 @@ private fun <T : Enum<T>> OmniInputRow(
                         onClick = {
                             onUnitSelected(unit)
                             expanded = false
-                        }
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                     )
                 }
             }
         }
     }
-
 }

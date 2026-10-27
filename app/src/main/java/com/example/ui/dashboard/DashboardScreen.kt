@@ -31,12 +31,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +57,480 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
+
+/**
+ * Custom Vector Icon for Concentration Converter:
+ * A bold letter "C" inside a circular conversion arrow.
+ */
+val ConcentrationConverterVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ConcentrationConverterIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Outer circular conversion arrow arc
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2.1f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Arc around center (12, 12) with radius 9.2
+            moveTo(18.5f, 5.5f)
+            arcTo(
+                horizontalEllipseRadius = 9.2f,
+                verticalEllipseRadius = 9.2f,
+                theta = 0f,
+                isMoreThanHalf = true,
+                isPositiveArc = false,
+                x1 = 19.2f,
+                y1 = 17.8f
+            )
+        }
+        // Arrowhead at top-right (18.5, 5.5)
+        path(
+            fill = SolidColor(Color.Black)
+        ) {
+            moveTo(20.6f, 7.2f)
+            lineTo(19.5f, 2.8f)
+            lineTo(15.3f, 4.9f)
+            close()
+        }
+        // Bold letter "C" in the center
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2.4f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(14.5f, 9.2f)
+            curveTo(13.8f, 8.2f, 12.6f, 7.8f, 11.4f, 7.8f)
+            curveTo(9.3f, 7.8f, 7.8f, 9.6f, 7.8f, 12.0f)
+            curveTo(7.8f, 14.4f, 9.3f, 16.2f, 11.4f, 16.2f)
+            curveTo(12.6f, 16.2f, 13.8f, 15.8f, 14.5f, 14.8f)
+        }
+    }.build()
+}
+
+/**
+ * Custom Vector Icon for Solution Dilution Calculator:
+ * A liquid droplet falling into a volumetric flask with a meniscus level.
+ */
+val SolutionDilutionVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SolutionDilutionIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Falling liquid droplet at top
+        path(
+            fill = SolidColor(Color.Black)
+        ) {
+            moveTo(12f, 2.2f)
+            curveTo(12f, 2.2f, 9.8f, 4.9f, 9.8f, 6.3f)
+            curveTo(9.8f, 7.5f, 10.8f, 8.5f, 12f, 8.5f)
+            curveTo(13.2f, 8.5f, 14.2f, 7.5f, 14.2f, 6.3f)
+            curveTo(14.2f, 4.9f, 12f, 2.2f, 12f, 2.2f)
+            close()
+        }
+        // Volumetric flask / beaker outline
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2.0f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Top rim
+            moveTo(8.5f, 10.5f)
+            lineTo(15.5f, 10.5f)
+            // Flask neck and body
+            moveTo(9.6f, 10.5f)
+            lineTo(9.6f, 13.0f)
+            lineTo(5.5f, 19.0f)
+            curveTo(4.9f, 20.0f, 5.6f, 21.2f, 6.8f, 21.2f)
+            lineTo(17.2f, 21.2f)
+            curveTo(18.4f, 21.2f, 19.1f, 20.0f, 18.5f, 19.0f)
+            lineTo(14.4f, 13.0f)
+            lineTo(14.4f, 10.5f)
+        }
+        // Diluted solution meniscus wave inside flask
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(7.3f, 17.3f)
+            curveTo(9.6f, 16.5f, 14.4f, 18.1f, 16.7f, 17.3f)
+        }
+    }.build()
+}
+
+/**
+ * Custom vector icon for Serial Dilution Calculator:
+ * A row of three test tubes with staggered step-down liquid levels and transfer arrows.
+ */
+val SerialDilutionVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SerialDilutionIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Three test tubes (Left, Center, Right)
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Tube 1 (Left)
+            moveTo(2.5f, 7.5f)
+            lineTo(6.5f, 7.5f)
+            moveTo(3.0f, 7.5f)
+            lineTo(3.0f, 18.5f)
+            curveTo(3.0f, 19.6f, 3.8f, 20.5f, 4.75f, 20.5f)
+            curveTo(5.7f, 20.5f, 6.5f, 19.6f, 6.5f, 18.5f)
+            lineTo(6.5f, 7.5f)
+
+            // Tube 2 (Center)
+            moveTo(9.75f, 7.5f)
+            lineTo(14.25f, 7.5f)
+            moveTo(10.25f, 7.5f)
+            lineTo(10.25f, 18.5f)
+            curveTo(10.25f, 19.6f, 11.05f, 20.5f, 12.0f, 20.5f)
+            curveTo(12.95f, 20.5f, 13.75f, 19.6f, 13.75f, 18.5f)
+            lineTo(13.75f, 7.5f)
+
+            // Tube 3 (Right)
+            moveTo(17.5f, 7.5f)
+            lineTo(21.5f, 7.5f)
+            moveTo(17.5f, 7.5f)
+            lineTo(17.5f, 18.5f)
+            curveTo(17.5f, 19.6f, 18.3f, 20.5f, 19.25f, 20.5f)
+            curveTo(20.2f, 20.5f, 21.0f, 19.6f, 21.0f, 18.5f)
+            lineTo(21.0f, 7.5f)
+
+            // Step-down transfer arcs across the top of tubes
+            moveTo(4.75f, 5.2f)
+            curveTo(6.5f, 2.8f, 10.0f, 2.8f, 11.75f, 5.2f)
+            moveTo(12.25f, 5.2f)
+            curveTo(14.0f, 2.8f, 17.5f, 2.8f, 19.25f, 5.2f)
+        }
+        // Step-down liquid fill levels inside each tube (High -> Medium -> Low)
+        path(
+            fill = SolidColor(Color.Black)
+        ) {
+            // Tube 1 high concentration level
+            moveTo(3.2f, 11.0f)
+            lineTo(6.3f, 11.0f)
+            lineTo(6.3f, 18.5f)
+            curveTo(6.3f, 19.5f, 5.6f, 20.2f, 4.75f, 20.2f)
+            curveTo(3.9f, 20.2f, 3.2f, 19.5f, 3.2f, 18.5f)
+            close()
+
+            // Tube 2 medium concentration level
+            moveTo(10.45f, 14.0f)
+            lineTo(13.55f, 14.0f)
+            lineTo(13.55f, 18.5f)
+            curveTo(13.55f, 19.5f, 12.85f, 20.2f, 12.0f, 20.2f)
+            curveTo(11.15f, 20.2f, 10.45f, 19.5f, 10.45f, 18.5f)
+            close()
+
+            // Tube 3 low concentration level
+            moveTo(17.7f, 17.0f)
+            lineTo(20.8f, 17.0f)
+            lineTo(20.8f, 18.5f)
+            curveTo(20.8f, 19.5f, 20.1f, 20.2f, 19.25f, 20.2f)
+            curveTo(18.4f, 20.2f, 17.7f, 19.5f, 17.7f, 18.5f)
+            close()
+        }
+    }.build()
+}
+
+/**
+ * Custom vector icon for Concentration Calculator:
+ * A bold, stylized letter 'C' representing Concentration.
+ */
+val ConcentrationVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ConcentrationIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 3.2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(17.5f, 7.2f)
+            curveTo(16.1f, 5.2f, 13.8f, 4.2f, 11.2f, 4.2f)
+            curveTo(6.8f, 4.2f, 3.8f, 7.5f, 3.8f, 12.0f)
+            curveTo(3.8f, 16.5f, 6.8f, 19.8f, 11.2f, 19.8f)
+            curveTo(13.8f, 19.8f, 16.1f, 18.8f, 17.5f, 16.8f)
+        }
+    }.build()
+}
+
+/**
+ * Custom vector icon for Buffer Preparation Library:
+ * A stylized 'pH' badge paired with a laboratory beaker/flask and an S-shaped buffering titration curve.
+ */
+val BufferPreparationVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "BufferPreparationIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Beaker / flask container outline
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4.0f, 3.5f)
+            lineTo(20.0f, 3.5f)
+            moveTo(5.5f, 3.5f)
+            lineTo(5.5f, 17.5f)
+            curveTo(5.5f, 19.4f, 7.1f, 21.0f, 9.0f, 21.0f)
+            lineTo(15.0f, 21.0f)
+            curveTo(16.9f, 21.0f, 18.5f, 19.4f, 18.5f, 17.5f)
+            lineTo(18.5f, 3.5f)
+        }
+        // Stylized "p" (left) and "H" (right) inside upper half of the vessel
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Letter 'p' stem & loop
+            moveTo(8.0f, 8.2f)
+            lineTo(8.0f, 13.8f)
+            moveTo(8.0f, 8.5f)
+            curveTo(10.8f, 8.5f, 10.8f, 11.5f, 8.0f, 11.5f)
+
+            // Letter 'H' left stem, crossbar, right stem
+            moveTo(12.5f, 7.2f)
+            lineTo(12.5f, 12.2f)
+            moveTo(12.5f, 9.7f)
+            lineTo(15.8f, 9.7f)
+            moveTo(15.8f, 7.2f)
+            lineTo(15.8f, 12.2f)
+        }
+        // Buffering / Henderson-Hasselbalch inflection curve at bottom of beaker
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(7.5f, 18.2f)
+            curveTo(9.5f, 18.2f, 10.2f, 16.4f, 12.0f, 16.4f)
+            curveTo(13.8f, 16.4f, 14.5f, 14.6f, 16.5f, 14.6f)
+        }
+    }.build()
+}
+
+/**
+ * Custom vector icon for Molarity Calculator:
+ * A bold, stylized capital letter 'M' representing Molarity (mol/L).
+ */
+val MolarityVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "MolarityIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 3.0f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4.2f, 19.2f)
+            lineTo(4.2f, 4.8f)
+            lineTo(12.0f, 14.2f)
+            lineTo(19.8f, 4.8f)
+            lineTo(19.8f, 19.2f)
+        }
+    }.build()
+}
+
+/**
+ * Custom vector icon for Solubility Predictor:
+ * A laboratory beaker containing stylized '+' (cation) and '-' (anion) ion symbols
+ * above dissolving / precipitate crystal particles at the bottom.
+ */
+val SolubilityPredictorVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SolubilityPredictorIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Beaker / vessel outline
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4.0f, 3.5f)
+            lineTo(20.0f, 3.5f)
+            moveTo(5.5f, 3.5f)
+            lineTo(5.5f, 17.5f)
+            curveTo(5.5f, 19.4f, 7.1f, 21.0f, 9.0f, 21.0f)
+            lineTo(15.0f, 21.0f)
+            curveTo(16.9f, 21.0f, 18.5f, 19.4f, 18.5f, 17.5f)
+            lineTo(18.5f, 3.5f)
+        }
+        // Stylized '+' (cation) and '-' (anion) symbols in solution
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Cation '+'
+            moveTo(7.6f, 9.8f)
+            lineTo(11.2f, 9.8f)
+            moveTo(9.4f, 8.0f)
+            lineTo(9.4f, 11.6f)
+
+            // Anion '-'
+            moveTo(13.2f, 9.8f)
+            lineTo(16.4f, 9.8f)
+        }
+        // Dissolving / precipitate particles settling at the bottom of the beaker
+        path(
+            fill = SolidColor(Color.Black)
+        ) {
+            // Particle 1 (bottom-left)
+            moveTo(8.5f, 16.2f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.5f, 18.4f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.5f, 16.2f)
+            close()
+
+            // Particle 2 (bottom-center-left)
+            moveTo(11.2f, 14.5f)
+            arcTo(1.0f, 1.0f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.2f, 16.5f)
+            arcTo(1.0f, 1.0f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.2f, 14.5f)
+            close()
+
+            // Particle 3 (bottom-center)
+            moveTo(12.3f, 17.0f)
+            arcTo(1.15f, 1.15f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12.3f, 19.3f)
+            arcTo(1.15f, 1.15f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12.3f, 17.0f)
+            close()
+
+            // Particle 4 (bottom-right)
+            moveTo(15.3f, 15.8f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.3f, 18.0f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.3f, 15.8f)
+            close()
+        }
+    }.build()
+}
+
+/**
+ * Custom vector icon for Salt Formation & Dissolution:
+ * An ionic salt crystal cube dissolving in a beaker with dispersing (+) and (-) ions
+ * and liquid solvation waves.
+ */
+val SaltFormationDissolutionVectorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SaltFormationDissolutionIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Beaker / flask outline
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Beaker top rim
+            moveTo(4.0f, 3.5f)
+            lineTo(20.0f, 3.5f)
+            // Left wall, rounded corner, base, rounded corner, right wall
+            moveTo(5.5f, 3.5f)
+            lineTo(5.5f, 17.5f)
+            curveTo(5.5f, 19.4f, 7.1f, 21.0f, 9.0f, 21.0f)
+            lineTo(15.0f, 21.0f)
+            curveTo(16.9f, 21.0f, 18.5f, 19.4f, 18.5f, 17.5f)
+            lineTo(18.5f, 3.5f)
+        }
+        // Liquid meniscus wave
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.4f,
+            strokeLineCap = StrokeCap.Round
+        ) {
+            moveTo(6.0f, 8.0f)
+            curveTo(8.5f, 7.0f, 15.5f, 9.0f, 18.0f, 8.0f)
+        }
+        // Salt crystal cube (3D isometric block at bottom-center of solution)
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.6f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Top face of crystal cube
+            moveTo(12.0f, 12.0f)
+            lineTo(14.8f, 13.5f)
+            lineTo(12.0f, 15.0f)
+            lineTo(9.2f, 13.5f)
+            close()
+
+            // Left face
+            moveTo(9.2f, 13.5f)
+            lineTo(9.2f, 17.2f)
+            lineTo(12.0f, 18.8f)
+            lineTo(12.0f, 15.0f)
+
+            // Right face
+            moveTo(14.8f, 13.5f)
+            lineTo(14.8f, 17.2f)
+            lineTo(12.0f, 18.8f)
+        }
+        // Formed / dissolving ions in solution
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            // Cation '+' at upper-left
+            moveTo(7.5f, 11.0f)
+            lineTo(10.5f, 11.0f)
+            moveTo(9.0f, 9.5f)
+            lineTo(9.0f, 12.5f)
+
+            // Anion '-' at upper-right
+            moveTo(13.5f, 11.0f)
+            lineTo(16.5f, 11.0f)
+        }
+    }.build()
+}
 
 data class Category(
     val id: String,
@@ -117,19 +600,72 @@ val categories = listOf(
         icon = Icons.Default.Science,
         color = Bento1,
         calculators = listOf(
-            CalculatorItem("pH & Hydrogen Ion Concentration", "ph_h_ion", icon = Icons.Default.Science, subtitle = "Calculate pH, pOH, [H+], [OH-]"),
-            CalculatorItem("pKa Calculator", "pka", icon = Icons.Default.Science, subtitle = "Acid dissociation constants Ka and pKa"),
-            CalculatorItem("Salt Formation & Dissolution", "salt_dissolution"),
-            CalculatorItem("Chemical Solubility Predictor", "solubility_predictor"),
-            CalculatorItem("Molarity Calculator", "molarity"),
-            CalculatorItem("Buffer pH (Henderson-Hasselbalch)", "buffer_ph"),
-            CalculatorItem("Concentration Calculator", "concentration"),
-            CalculatorItem("Serial Dilution Calculator", "serial_dilution"),
-            CalculatorItem("Solution Dilution Calculator", "solution_dilution"),
+            CalculatorItem(
+                name = "Target pH Adjuster",
+                route = "target_ph_adjuster",
+                icon = Icons.Default.Colorize,
+                subtitle = "Calculate stock volume to reach target pH"
+            ),
+            CalculatorItem(
+                name = "Salt Formation & Dissolution",
+                route = "salt_dissolution",
+                icon = SaltFormationDissolutionVectorIcon,
+                subtitle = "Calculate stoichiometric base for acid neutralization & final salt concentration"
+            ),
+            CalculatorItem(
+                name = "Solubility Predictor",
+                route = "solubility_predictor",
+                icon = SolubilityPredictorVectorIcon,
+                subtitle = "Predict salt solubility and view precipitation rules"
+            ),
+            CalculatorItem(
+                name = "Molarity Calculator",
+                route = "molarity",
+                icon = MolarityVectorIcon,
+                subtitle = "Omni-directional solver for mass, volume, MW & molarity"
+            ),
+            CalculatorItem(
+                name = "Buffer Preparation Library",
+                route = "buffer_ph",
+                icon = BufferPreparationVectorIcon,
+                subtitle = "Calculate masses and titration volumes for pH buffers"
+            ),
+            CalculatorItem(
+                name = "Concentration Calculator",
+                route = "concentration",
+                icon = ConcentrationVectorIcon,
+                subtitle = "Dynamic solver for Molarity, %, and Density"
+            ),
+            CalculatorItem(
+                name = "Serial Dilution Calculator",
+                route = "serial_dilution",
+                icon = SerialDilutionVectorIcon,
+                subtitle = "Calculate multi-step dilutions (e.g., 1:10) & tube protocols"
+            ),
+            CalculatorItem(
+                name = "Dilution Calculator",
+                route = "solution_dilution",
+                icon = SolutionDilutionVectorIcon,
+                subtitle = "Calculate C₁V₁ = C₂V₂ parameters"
+            ),
             CalculatorItem("Species Concentration Calculator", "species_concentration", icon = Icons.Default.Science, subtitle = "Precursor mass & stock volume from formula and target elemental species"),
-            CalculatorItem("Molality Calculator", "molality"),
-            CalculatorItem("Concentration Converter", "ppm_molarity"),
-            CalculatorItem("Normality Calculator", "normality")
+            CalculatorItem(
+                name = "Molality Calculator",
+                route = "molality",
+                icon = Icons.Default.Scale,
+                subtitle = "Moles of solute per kilogram of solvent (mol/kg)"
+            ),
+            CalculatorItem(
+                name = "Concentration Converter",
+                route = "ppm_molarity",
+                icon = ConcentrationConverterVectorIcon,
+                subtitle = "Interconvert Molarity, ppm, % w/w, % w/v & % v/v"
+            ),
+            CalculatorItem(
+                name = "Normality Calculator",
+                route = "normality",
+                subtitle = "Analytical solution prep & Eq. Weight DB"
+            )
         )
     ),
     Category(
@@ -259,7 +795,8 @@ val categories = listOf(
             CalculatorItem("Free Chemical Databases", "chemical_databases"),
             CalculatorItem("Solvent & Miscibility Guide", "solvent_miscibility"),
             CalculatorItem("EDS Peak Analyzer", "eds_analyzer"),
-            CalculatorItem("Material Analysis Recommender", "material_analysis")
+            CalculatorItem("Material Analysis Recommender", "material_analysis"),
+            CalculatorItem("pKa Calculator", "pka", icon = Icons.Default.Science, subtitle = "Acid dissociation constants Ka and pKa")
         )
     ),
     Category(
@@ -1019,12 +1556,39 @@ fun CategoryListScreen(
                             modifier = Modifier.size(44.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = calc.icon ?: Icons.Default.Biotech,
-                                    contentDescription = null,
-                                    tint = PrimaryPurple,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                when (calc.route) {
+                                    "normality" -> {
+                                        Text(
+                                            text = "N",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 18.sp,
+                                            color = PrimaryPurple
+                                        )
+                                    }
+                                    "molality" -> {
+                                        Text(
+                                            text = "m",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                            fontSize = 20.sp,
+                                            color = PrimaryPurple
+                                        )
+                                    }
+                                    "ppm_molarity" -> {
+                                        ConcentrationConverterLeadingIcon(
+                                            tint = PrimaryPurple,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            imageVector = calc.icon ?: Icons.Default.Biotech,
+                                            contentDescription = null,
+                                            tint = PrimaryPurple,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(16.dp))
@@ -1095,3 +1659,64 @@ fun CategoryListScreen(
         }
     }
 }
+
+/**
+ * Custom Canvas-drawn leading icon for Concentration Converter:
+ * A bold letter "C" centered inside a circular conversion arrow.
+ */
+@Composable
+fun ConcentrationConverterLeadingIcon(
+    tint: Color = PrimaryPurple,
+    modifier: Modifier = Modifier.size(28.dp)
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokeWidth = 2.1.dp.toPx()
+            val inset = strokeWidth / 2f + 1.dp.toPx()
+            val arcDiameter = size.minDimension - inset * 2f
+            val arcTopLeft = Offset(
+                (size.width - arcDiameter) / 2f,
+                (size.height - arcDiameter) / 2f
+            )
+            val arcSize = Size(arcDiameter, arcDiameter)
+
+            // Draw circular conversion arc around the "C" (from 35° to 315°, leaving gap on right with arrowhead at top-right)
+            drawArc(
+                color = tint,
+                startAngle = 40f,
+                sweepAngle = 275f,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            )
+
+            // Draw arrowhead at the end of the arc (angle = 315° / -45°)
+            val radius = arcDiameter / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val endAngleRad = Math.toRadians(315.0)
+            val tipX = center.x + (radius * kotlin.math.cos(endAngleRad)).toFloat()
+            val tipY = center.y + (radius * kotlin.math.sin(endAngleRad)).toFloat()
+
+            val arrowSize = 4.5.dp.toPx()
+            val arrowPath = Path().apply {
+                moveTo(tipX + arrowSize * 0.25f, tipY + arrowSize * 0.2f)
+                lineTo(tipX - arrowSize * 0.95f, tipY + arrowSize * 0.15f)
+                lineTo(tipX - arrowSize * 0.1f, tipY - arrowSize * 0.9f)
+                close()
+            }
+            drawPath(path = arrowPath, color = tint)
+        }
+
+        Text(
+            text = "C",
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.sp,
+            color = tint
+        )
+    }
+}
+

@@ -1,6 +1,7 @@
 package com.example.ui.calculators.pka
 
-import kotlin.math.exp
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
@@ -8,15 +9,23 @@ import kotlin.math.pow
 object PKaDeterminationEngine {
 
     const val GAS_CONSTANT_KJ = 8.314462618e-3 // kJ / (mol * K)
+    const val STANDARD_PKW_25C = 14.00
+    const val STANDARD_KW_25C = 1.0e-14
 
     /**
-     * Compute Kw and pKw at temperature (°C)
+     * Compute Kw and pKw at temperature (°C).
+     * Strictly pKw = 14.00 (Kw = 1.0e-14, pKw = -log10(Kw)) at 25.0 °C standard conditions.
      */
-    fun getKwAtTemperature(tempC: Double): Pair<Double, Double> {
-        val T = tempC + 273.15 // Kelvin
-        val logKw = -(5470.59 / T) + 15.6542 - (0.019813 * T)
-        val Kw = 10.0.pow(logKw)
-        val pKw = -logKw
+    fun getKwAtTemperature(tempC: Double = 25.0): Pair<Double, Double> {
+        if (abs(tempC - 25.0) < 0.05) {
+            return Pair(STANDARD_KW_25C, STANDARD_PKW_25C)
+        }
+        val T = (tempC + 273.15).coerceAtLeast(1.0) // Kelvin
+        val T0 = 298.15 // 25.0 °C reference in Kelvin
+        // Temperature-dependent empirical relation anchored at pKw(25.0 °C) = 14.00:
+        val pKwFromTemp = STANDARD_PKW_25C + 4470.99 * ((1.0 / T) - (1.0 / T0)) + 0.01706 * (T - T0)
+        val Kw = 10.0.pow(-pKwFromTemp)
+        val pKw = -log10(Kw)
         return Pair(Kw, pKw)
     }
 
@@ -26,9 +35,9 @@ object PKaDeterminationEngine {
         if (value.isNaN() || value.isInfinite()) return "N/A"
         if (value == 0.0) return "0.0"
         return if (value < 0.001 || value >= 10000.0) {
-            String.format("%.4e", value).replace("e-0", "e-").replace("e+0", "e+")
+            String.format(Locale.US, "%.4e", value).replace("e-0", "e-").replace("e+0", "e+")
         } else {
-            String.format("%.4f", value).trimEnd('0').trimEnd('.')
+            String.format(Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
         }
     }
 
@@ -83,7 +92,8 @@ object PKaDeterminationEngine {
         val halfVolume: Double,
         val pKa: Double,
         val Ka: Double,
-        val pKb: Double
+        val pKb: Double,
+        val pKw: Double = STANDARD_PKW_25C
     )
 
     fun calcPkaFromTitrationHalfPoint(
@@ -105,7 +115,8 @@ object PKaDeterminationEngine {
                 halfVolume = halfVolume,
                 pKa = pKa,
                 Ka = Ka,
-                pKb = pKb
+                pKb = pKb,
+                pKw = pKw
             )
         )
     }
@@ -119,7 +130,8 @@ object PKaDeterminationEngine {
         val Ka: Double,
         val pKb: Double,
         val logRatio: Double,
-        val alphaPct: Double
+        val alphaPct: Double,
+        val pKw: Double = STANDARD_PKW_25C
     )
 
     fun calcPkaFromSpectrophotometry(
@@ -160,7 +172,8 @@ object PKaDeterminationEngine {
                 Ka = Ka,
                 pKb = pKb,
                 logRatio = logRatio,
-                alphaPct = alphaPct
+                alphaPct = alphaPct,
+                pKw = pKw
             )
         )
     }
@@ -175,7 +188,8 @@ object PKaDeterminationEngine {
         val dissociationPercent: Double,
         val Ka: Double,
         val pKa: Double,
-        val pKb: Double
+        val pKb: Double,
+        val pKw: Double = STANDARD_PKW_25C
     )
 
     fun calcPkaFromConductivity(
@@ -208,7 +222,8 @@ object PKaDeterminationEngine {
                 dissociationPercent = alpha * 100.0,
                 Ka = Ka,
                 pKa = pKa,
-                pKb = pKb
+                pKb = pKb,
+                pKw = pKw
             )
         )
     }
@@ -222,7 +237,8 @@ object PKaDeterminationEngine {
         val pKa: Double,
         val Ka: Double,
         val pKb: Double,
-        val tKelvin: Double
+        val tKelvin: Double,
+        val pKw: Double = STANDARD_PKW_25C
     )
 
     fun calcPkaFromThermodynamics(
@@ -234,8 +250,6 @@ object PKaDeterminationEngine {
             return Result.failure(IllegalArgumentException("Temperature in Kelvin must be > 0 K."))
         }
 
-        // ln(Ka) = -DeltaG° / (R * T)
-        val lnKa = -deltaG_kJ / (GAS_CONSTANT_KJ * tKelvin)
         // pKa = DeltaG° / (ln(10) * R * T)
         val pKa = deltaG_kJ / (ln(10.0) * GAS_CONSTANT_KJ * tKelvin)
         val Ka = 10.0.pow(-pKa)
@@ -247,7 +261,8 @@ object PKaDeterminationEngine {
                 pKa = pKa,
                 Ka = Ka,
                 pKb = pKb,
-                tKelvin = tKelvin
+                tKelvin = tKelvin,
+                pKw = pKw
             )
         )
     }

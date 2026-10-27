@@ -19,10 +19,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 // Modern Lab Instrument Theme Colors
@@ -95,11 +106,11 @@ fun LabTimelineScreen(
                 title = {
                     Column {
                         Text(
-                            "Lab Timeline & Multi-Tasker",
+                            "Lab Timeline & Routine Scheduler",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            "Concurrent Lab Routines & Smart Alarms",
+                            "Concurrent Gantt timeline, parallel tracks & sync alerts",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -935,43 +946,24 @@ private fun GanttTimelineChart(
                         )
                     }
 
-                    // Right: Legend Instructions
+                    // Right: Legend Instruction (clean, single-line, no squished scroll helper)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.TouchApp,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Tap block to edit",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Scroll horizontally",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.TouchApp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Tap block to edit",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1095,6 +1087,215 @@ private fun GanttTimelineChart(
                         }
                     }
                 }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Sleek Elongated Horizontal Scroll Track & Arrow Indicator
+            TimelineScrollTrackIndicator(
+                scrollState = scrollState,
+                totalMinutes = totalMins
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimelineScrollTrackIndicator(
+    scrollState: ScrollState,
+    totalMinutes: Int
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val maxScroll = scrollState.maxValue
+    val currentScroll = scrollState.value
+    val viewportSize = scrollState.viewportSize
+
+    val scrollFraction = if (maxScroll > 0) {
+        (currentScroll.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    val viewportFraction = if (maxScroll + viewportSize > 0 && viewportSize > 0) {
+        (viewportSize.toFloat() / (maxScroll + viewportSize).toFloat()).coerceIn(0.14f, 1f)
+    } else {
+        0.25f
+    }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val activeTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val subtleTickColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val canScrollLeft = currentScroll > 4
+    val canScrollRight = maxScroll == 0 || currentScroll < maxScroll - 4
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "TIMELINE SCROLL TRACK",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = if (maxScroll > 0) {
+                        "${(scrollFraction * 100).toInt()}% • ${totalMinutes}m span"
+                    } else {
+                        "${totalMinutes}m span"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(Modifier.height(5.dp))
+
+            // Elongated Track Line with Arrow Heads & Dynamic Thumb
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .pointerInput(maxScroll) {
+                        if (maxScroll > 0) {
+                            detectTapGestures { offset ->
+                                val targetFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                coroutineScope.launch {
+                                    scrollState.animateScrollTo((targetFraction * maxScroll).toInt())
+                                }
+                            }
+                        }
+                    }
+                    .pointerInput(maxScroll) {
+                        if (maxScroll > 0) {
+                            detectHorizontalDragGestures { change, _ ->
+                                change.consume()
+                                val targetFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                coroutineScope.launch {
+                                    scrollState.scrollTo((targetFraction * maxScroll).toInt())
+                                }
+                            }
+                        }
+                    }
+            ) {
+                val centerY = size.height / 2f
+                val arrowSize = 5.dp.toPx()
+                val strokeWidth = 2.2.dp.toPx()
+                val trackStartX = arrowSize + 4.dp.toPx()
+                val trackEndX = size.width - arrowSize - 4.dp.toPx()
+                val trackLength = (trackEndX - trackStartX).coerceAtLeast(1f)
+
+                // 1. Subtle graduation ticks along the elongated track
+                val tickCount = 12
+                for (i in 0..tickCount) {
+                    val tickX = trackStartX + (trackLength * i / tickCount.toFloat())
+                    val tickHalfHeight = if (i % 3 == 0) 3.5.dp.toPx() else 2.dp.toPx()
+                    drawLine(
+                        color = subtleTickColor,
+                        start = Offset(tickX, centerY - tickHalfHeight),
+                        end = Offset(tickX, centerY + tickHalfHeight),
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // 2. Full-length base track line
+                drawLine(
+                    color = trackColor,
+                    start = Offset(0f, centerY),
+                    end = Offset(size.width, centerY),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round
+                )
+
+                // 3. Dynamic viewport thumb & active progress line
+                val thumbWidth = (trackLength * viewportFraction).coerceIn(28.dp.toPx(), trackLength)
+                val availableTravel = (trackLength - thumbWidth).coerceAtLeast(0f)
+                val thumbStartX = trackStartX + availableTravel * scrollFraction
+                val thumbCenterX = thumbStartX + thumbWidth / 2f
+
+                // Active trail line from start to thumb
+                if (thumbStartX > trackStartX) {
+                    drawLine(
+                        color = activeTrackColor,
+                        start = Offset(0f, centerY),
+                        end = Offset(thumbStartX, centerY),
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Sleek elongated pill thumb on the track
+                val thumbHeight = 6.dp.toPx()
+                drawRoundRect(
+                    color = primaryColor,
+                    topLeft = Offset(thumbStartX, centerY - thumbHeight / 2f),
+                    size = Size(thumbWidth, thumbHeight),
+                    cornerRadius = CornerRadius(thumbHeight / 2f, thumbHeight / 2f)
+                )
+
+                // Subtle directional arrow chevron inside or at the leading edge of the thumb
+                val miniArrow = 2.2.dp.toPx()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.9f),
+                    start = Offset(thumbCenterX - miniArrow, centerY - miniArrow),
+                    end = Offset(thumbCenterX + miniArrow, centerY),
+                    strokeWidth = 1.3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.9f),
+                    start = Offset(thumbCenterX - miniArrow, centerY + miniArrow),
+                    end = Offset(thumbCenterX + miniArrow, centerY),
+                    strokeWidth = 1.3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                // 4. Left Arrow Head (start of track line)
+                val leftArrowColor = if (canScrollLeft) primaryColor else trackColor
+                val leftArrowPath = Path().apply {
+                    moveTo(arrowSize, centerY - arrowSize * 0.85f)
+                    lineTo(0f, centerY)
+                    lineTo(arrowSize, centerY + arrowSize * 0.85f)
+                }
+                drawPath(
+                    path = leftArrowPath,
+                    color = leftArrowColor,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                // 5. Right Arrow Head (end of track line, pointing right along scroll axis)
+                val rightArrowColor = if (canScrollRight) primaryColor else trackColor
+                val rightArrowPath = Path().apply {
+                    moveTo(size.width - arrowSize, centerY - arrowSize * 0.85f)
+                    lineTo(size.width, centerY)
+                    lineTo(size.width - arrowSize, centerY + arrowSize * 0.85f)
+                }
+                drawPath(
+                    path = rightArrowPath,
+                    color = rightArrowColor,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
             }
         }
     }

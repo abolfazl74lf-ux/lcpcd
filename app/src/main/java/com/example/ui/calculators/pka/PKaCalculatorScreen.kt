@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ShareAction
 import com.example.ui.dashboard.LocalDashboardViewModel
 import com.example.ui.theme.OutlineColor
+import java.util.Locale
 
 // Dark slate palette with vibrant cyan and emerald accents
 private val SlateDark = Color(0xFF0F172A)
@@ -182,9 +184,9 @@ fun PKaCalculatorScreen(
                                     Ka = res.Ka,
                                     pKb = res.pKb,
                                     extraMetrics = listOf(
-                                        "Ionization Degree (α)" to "${String.format("%.2f", res.ionizationDegreePct)} %",
+                                        "Ionization Degree (α)" to "${String.format(Locale.US, "%.2f", res.ionizationDegreePct)} %",
                                         "[H⁺] Equilibrium" to "${PKaDeterminationEngine.formatScientific(res.hConc)} M",
-                                        "pKw (at T)" to String.format("%.3f", res.pKw)
+                                        "pKw (at T)" to String.format(Locale.US, "%.2f", res.pKw)
                                     )
                                 )
                             }
@@ -196,8 +198,9 @@ fun PKaCalculatorScreen(
                                     Ka = res.Ka,
                                     pKb = res.pKb,
                                     extraMetrics = listOf(
-                                        "V (half-neutralization)" to "${String.format("%.2f", res.halfVolume)} mL",
-                                        "Equilibrium Condition" to "[HA] = [A⁻]"
+                                        "V (half-neutralization)" to "${String.format(Locale.US, "%.2f", res.halfVolume)} mL",
+                                        "Equilibrium Condition" to "[HA] = [A⁻]",
+                                        "pKw (at T)" to String.format(Locale.US, "%.2f", res.pKw)
                                     )
                                 )
                             }
@@ -211,8 +214,9 @@ fun PKaCalculatorScreen(
                                 Ka = res.Ka,
                                 pKb = res.pKb,
                                 extraMetrics = listOf(
-                                    "Deprotonated Fraction (α)" to "${String.format("%.2f", res.alphaPct)} %",
-                                    "log₁₀([A⁻]/[HA])" to String.format("%.3f", res.logRatio)
+                                    "Deprotonated Fraction (α)" to "${String.format(Locale.US, "%.2f", res.alphaPct)} %",
+                                    "log₁₀([A⁻]/[HA])" to String.format(Locale.US, "%.3f", res.logRatio),
+                                    "pKw (at T)" to String.format(Locale.US, "%.2f", res.pKw)
                                 )
                             )
                         }
@@ -225,8 +229,9 @@ fun PKaCalculatorScreen(
                                 Ka = res.Ka,
                                 pKb = res.pKb,
                                 extraMetrics = listOf(
-                                    "Degree of Dissociation (α)" to "${String.format("%.4f", res.alpha)} (${String.format("%.2f", res.dissociationPercent)}%)",
-                                    "Molar Ratio Λm / Λ₀" to String.format("%.4f", res.alpha)
+                                    "Degree of Dissociation (α)" to "${String.format(Locale.US, "%.4f", res.alpha)} (${String.format(Locale.US, "%.2f", res.dissociationPercent)}%)",
+                                    "Molar Ratio Λm / Λ₀" to String.format(Locale.US, "%.4f", res.alpha),
+                                    "pKw (at T)" to String.format(Locale.US, "%.2f", res.pKw)
                                 )
                             )
                         }
@@ -239,8 +244,9 @@ fun PKaCalculatorScreen(
                                 Ka = res.Ka,
                                 pKb = res.pKb,
                                 extraMetrics = listOf(
-                                    "Temperature (Kelvin)" to "${String.format("%.2f", res.tKelvin)} K",
-                                    "ΔG° Equation" to "ΔG° = -RT ln Ka"
+                                    "Temperature (Kelvin)" to "${String.format(Locale.US, "%.2f", res.tKelvin)} K",
+                                    "ΔG° Equation" to "ΔG° = -RT ln Ka",
+                                    "pKw (at T)" to String.format(Locale.US, "%.2f", res.pKw)
                                 )
                             )
                         }
@@ -327,7 +333,7 @@ private fun TemperatureBar(
     temperatureC: String,
     onTempChanged: (String) -> Unit
 ) {
-    val tempNum = temperatureC.toDoubleOrNull() ?: 25.0
+    val tempNum = temperatureC.trim().replace(',', '.').toDoubleOrNull() ?: 25.0
     val (_, pKw) = PKaDeterminationEngine.getKwAtTemperature(tempNum)
 
     Surface(
@@ -377,10 +383,12 @@ private fun TemperatureBar(
                     color = SlateSurface
                 ) {
                     Text(
-                        "pKw=${String.format("%.2f", pKw)}",
+                        text = String.format(Locale.US, "pKw=%.2f", pKw),
                         fontSize = 10.sp,
                         color = AccentEmerald,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .testTag("pka_temperature_pkw_badge")
                     )
                 }
             }
@@ -926,7 +934,7 @@ private fun MethodResultCard(
                 IconButton(
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val text = "pKa = ${String.format("%.3f", pKa)}, Ka = ${PKaDeterminationEngine.formatScientific(Ka)}, pKb = ${String.format("%.3f", pKb)}"
+                        val text = "pKa = ${String.format(Locale.US, "%.3f", pKa)}, Ka = ${PKaDeterminationEngine.formatScientific(Ka)}, pKb = ${String.format(Locale.US, "%.3f", pKb)}"
                         val clip = ClipData.newPlainText("pKa Output", text)
                         clipboard.setPrimaryClip(clip)
                         Toast.makeText(context, "Copied pKa results to clipboard", Toast.LENGTH_SHORT).show()
@@ -965,7 +973,7 @@ private fun MethodResultCard(
                         Text("Calculated pKa", color = Color(0xFF94A3B8), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = String.format("%.3f", pKa),
+                            text = String.format(Locale.US, "%.3f", pKa),
                             color = AccentEmerald,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold
@@ -1013,9 +1021,9 @@ private fun MethodResultCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Conjugate Base pKb:", color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("Conjugate Base pKb (pKw - pKa):", color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        String.format("%.3f", pKb),
+                        String.format(Locale.US, "%.3f", pKb),
                         color = AccentBlue,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold

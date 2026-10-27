@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Red Diamond Outline -->
+    <path
+        android:strokeColor="#DC2626"
+        android:strokeWidth="5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:fillColor="#FEF2F2"
+        android:pathData="M48,8 L88,48 L48,88 L8,48 Z" />
+    <!-- Exclamation mark / Warning -->
+    <path
+        android:strokeColor="#1E293B"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M48,26 L48,56" />
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M48,68 A3.5,3.5 0 1,0 48,70 A3.5,3.5 0 1,0 48,68" />
+</vector>

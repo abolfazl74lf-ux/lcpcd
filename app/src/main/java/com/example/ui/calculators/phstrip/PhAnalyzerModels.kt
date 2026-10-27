@@ -110,9 +110,14 @@ data class DistanceResult(
 }
 
 /**
- * Result of the Weighted KNN pH prediction algorithm.
+ * Result of the Strict Adjacent Neighbor Interpolation (Bounded k=2 IDW) pH prediction algorithm.
  */
 data class PhPredictionResult(
     val predictedPh: Double,
-    val distances: List<DistanceResult>
+    val distances: List<DistanceResult>,
+    val ref1: DistanceResult? = distances.firstOrNull(),
+    val ref2: DistanceResult? = distances.getOrNull(1),
+    val weight1: Double = 1.0,
+    val weight2: Double = 0.0
 )
+

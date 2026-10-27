@@ -167,6 +167,7 @@ object BitmapUtils {
 
     /**
      * Returns standard width and height in dp for chemical tools wrapping the full bounds.
+     * For custom molecule bitmaps, strictly preserves the bitmap's intrinsic aspect ratio.
      */
     fun getToolDimensionsDp(
         context: Context,
@@ -174,9 +175,19 @@ object BitmapUtils {
         baseSizeDp: Float = 120f,
         customText: String? = null,
         arrowLength: Float = 140f,
-        curvature: Float = 50f
+        curvature: Float = 50f,
+        customBitmap: ImageBitmap? = null
     ): Pair<Float, Float> {
         return when {
+            customBitmap != null && customBitmap.width > 0 && customBitmap.height > 0 -> {
+                val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+                val rawW = customBitmap.width / density
+                val rawH = customBitmap.height / density
+                val maxDim = maxOf(rawW, rawH).coerceAtLeast(1f)
+                val targetMaxDp = maxDim.coerceIn(80f, 280f)
+                val ratio = targetMaxDp / maxDim
+                Pair(rawW * ratio, rawH * ratio)
+            }
             tool is ChemicalTool.TextFormula -> {
                 val text = if (!customText.isNullOrBlank()) customText else (tool.defaultText ?: "Formula")
                 val normalized = FormulaUtils.normalizeChemicalFormulaDigits(text)

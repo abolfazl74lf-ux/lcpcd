@@ -200,7 +200,7 @@ class CloudSpeechToTextService(
         apiKey: String,
         language: String
     ): Result<String> {
-        val candidates = listOf("gemini-flash-latest", "gemini-3.1-flash-lite-preview", "gemini-3.5-flash")
+        val candidates = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
         var lastErr: String? = null
 
         for (candidateIndex in candidates.indices) {
@@ -214,12 +214,14 @@ class CloudSpeechToTextService(
                 val audioBytes = audioFile.readBytes()
                 val base64 = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
                 val langInstruction = if (language == "fa") "Transcribe the spoken audio in Persian." else "Transcribe the spoken audio accurately."
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent?key=$apiKey"
+                val url = com.example.data.ai.AiKeyVaultRepository.buildGeminiGenerateContentUrl(
+                    model = candidateModel,
+                    apiKey = apiKey
+                )
 
                 val payload = JSONObject().apply {
                     val contents = JSONArray().apply {
                         val turn = JSONObject().apply {
-                            put("role", "user")
                             put("parts", JSONArray().apply {
                                 put(JSONObject().apply {
                                     put("text", "$langInstruction Return ONLY the transcribed text, without any explanation, markdown, quotation marks, or extra notes.")

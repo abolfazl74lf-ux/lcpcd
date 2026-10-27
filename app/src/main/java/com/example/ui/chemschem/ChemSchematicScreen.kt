@@ -106,6 +106,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,8 +118,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.model.CanvasObject
 import com.example.model.ChemicalTool
 import com.example.model.DrawnPath
+import com.example.model.LabItem
 import com.example.model.Sticker
 import com.example.model.ToolCategory
 import com.example.ui.calculators.structure.ChemicalEditorScreen
@@ -357,10 +360,26 @@ fun DrawScope.drawVectorArrow(
 data class ImportedMolecule(
     val bitmap: ImageBitmap,
     var offset: Offset,
-    var scale: Float = 1f,
-    var rotation: Float = 0f,
-    val id: String = UUID.randomUUID().toString()
-)
+    override var scale: Float = 1f,
+    override var rotation: Float = 0f,
+    override val id: String = UUID.randomUUID().toString(),
+    override var alpha: Float = 1f,
+    override var isFlippedHorizontally: Boolean = false
+) : CanvasObject {
+    override val x: Float get() = offset.x
+    override val y: Float get() = offset.y
+
+    fun toSticker(): LabItem = Sticker.fromImportedMolecule(
+        bitmap = bitmap,
+        x = offset.x,
+        y = offset.y,
+        id = id,
+        scale = scale,
+        rotation = rotation,
+        alpha = alpha,
+        isFlippedHorizontally = isFlippedHorizontally
+    )
+}
 
 fun hitTestMolecule(touch: Offset, mol: ImportedMolecule): Boolean {
     val boundingBox = Rect(
@@ -410,9 +429,7 @@ fun ChemSchematicScreen(
         }
     }
 
-    val stickers = remember { mutableStateListOf<Sticker>() }
-    val importedMolecules = remember { mutableStateListOf<ImportedMolecule>() }
-    var selectedMolecule by remember { mutableStateOf<ImportedMolecule?>(null) }
+    val stickers = remember { mutableStateListOf<LabItem>() }
     val vectorArrows = remember { mutableStateListOf<VectorArrow>() }
     var activeArrowTool by remember { mutableStateOf<ArrowType?>(null) }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
@@ -436,22 +453,20 @@ fun ChemSchematicScreen(
     var eraserTouchPosition by remember { mutableStateOf<Offset?>(null) }
 
     data class SchematicSnapshot(
-        val stickers: List<Sticker>,
+        val stickers: List<LabItem>,
         val drawnPaths: List<DrawnPath>,
-        val molecules: List<ImportedMolecule> = emptyList(),
         val arrows: List<VectorArrow> = emptyList()
     )
 
     val history = remember {
-        mutableStateListOf(SchematicSnapshot(emptyList(), emptyList(), emptyList(), emptyList()))
+        mutableStateListOf(SchematicSnapshot(emptyList(), emptyList(), emptyList()))
     }
     var historyIndex by remember { mutableIntStateOf(0) }
     val canUndo = historyIndex > 0
     val canRedo = historyIndex < history.lastIndex
 
-    fun deepCopyStickers(list: List<Sticker>): List<Sticker> = list.map { it.copy() }
+    fun deepCopyStickers(list: List<LabItem>): List<LabItem> = list.map { it.copy() }
     fun deepCopyPaths(list: List<DrawnPath>): List<DrawnPath> = list.map { it.copy(points = it.points.toList()) }
-    fun deepCopyMolecules(list: List<ImportedMolecule>): List<ImportedMolecule> = list.map { it.copy() }
     fun deepCopyArrows(list: List<VectorArrow>): List<VectorArrow> = list.map { it.copy() }
 
     val saveState: () -> Unit = {
@@ -462,7 +477,6 @@ fun ChemSchematicScreen(
             SchematicSnapshot(
                 stickers = deepCopyStickers(stickers),
                 drawnPaths = deepCopyPaths(drawnPaths),
-                molecules = deepCopyMolecules(importedMolecules),
                 arrows = deepCopyArrows(vectorArrows)
             )
         )
@@ -477,8 +491,6 @@ fun ChemSchematicScreen(
             stickers.addAll(deepCopyStickers(pastState.stickers))
             drawnPaths.clear()
             drawnPaths.addAll(deepCopyPaths(pastState.drawnPaths))
-            importedMolecules.clear()
-            importedMolecules.addAll(deepCopyMolecules(pastState.molecules))
             vectorArrows.clear()
             vectorArrows.addAll(deepCopyArrows(pastState.arrows))
             if (selectedStickerId != null && stickers.none { it.id == selectedStickerId }) {
@@ -486,9 +498,6 @@ fun ChemSchematicScreen(
             }
             if (selectedVectorArrowId != null && vectorArrows.none { it.id == selectedVectorArrowId }) {
                 selectedVectorArrowId = null
-            }
-            selectedMolecule = selectedMolecule?.let { sel ->
-                importedMolecules.find { it.id == sel.id }
             }
         }
     }
@@ -501,8 +510,6 @@ fun ChemSchematicScreen(
             stickers.addAll(deepCopyStickers(futureState.stickers))
             drawnPaths.clear()
             drawnPaths.addAll(deepCopyPaths(futureState.drawnPaths))
-            importedMolecules.clear()
-            importedMolecules.addAll(deepCopyMolecules(futureState.molecules))
             vectorArrows.clear()
             vectorArrows.addAll(deepCopyArrows(futureState.arrows))
             if (selectedStickerId != null && stickers.none { it.id == selectedStickerId }) {
@@ -511,13 +518,10 @@ fun ChemSchematicScreen(
             if (selectedVectorArrowId != null && vectorArrows.none { it.id == selectedVectorArrowId }) {
                 selectedVectorArrowId = null
             }
-            selectedMolecule = selectedMolecule?.let { sel ->
-                importedMolecules.find { it.id == sel.id }
-            }
         }
     }
 
-    var editingTextSticker by remember { mutableStateOf<Sticker?>(null) }
+    var editingTextSticker by remember { mutableStateOf<LabItem?>(null) }
     var isAddingNewFormula by remember { mutableStateOf(false) }
 
     val sendStickerBackward: (String) -> Unit = { id ->
@@ -556,7 +560,7 @@ fun ChemSchematicScreen(
         }
     }
 
-    val duplicateSticker: (Sticker) -> Unit = { sticker ->
+    val duplicateSticker: (LabItem) -> Unit = { sticker ->
         val clone = sticker.copy(
             id = UUID.randomUUID().toString(),
             x = sticker.x + 40f,
@@ -595,22 +599,19 @@ fun ChemSchematicScreen(
 
     val performSaveToGallery: () -> Unit = {
         selectedStickerId = null
-        selectedMolecule = null
         selectedVectorArrowId = null
-        if (stickers.isEmpty() && drawnPaths.isEmpty() && importedMolecules.isEmpty() && vectorArrows.isEmpty()) {
+        if (stickers.isEmpty() && drawnPaths.isEmpty() && vectorArrows.isEmpty()) {
             Toast.makeText(context, "Canvas is empty. Add some tools or drawings first!", Toast.LENGTH_SHORT).show()
         } else {
             scope.launch {
                 val currentStickers = stickers.toList()
                 val currentDrawnPaths = drawnPaths.toList()
-                val currentMolecules = importedMolecules.toList()
                 val currentVectorArrows = vectorArrows.toList()
                 val result = withContext(Dispatchers.IO) {
                     val bitmap = SchematicExporter.exportHighResSchematic(
                         stickers = currentStickers,
                         context = context,
                         drawnPaths = currentDrawnPaths,
-                        importedMolecules = currentMolecules,
                         vectorArrows = currentVectorArrows
                     ) ?: return@withContext Result.failure(IllegalStateException("No items to export"))
                     SchematicExporter.saveBitmapToGallery(context, bitmap)
@@ -691,7 +692,7 @@ fun ChemSchematicScreen(
         saveState()
     }
 
-    // Bridge to 2D Chemical Structure Editor
+    // Bridge to 2D Chemical Structure Editor — inserts molecule as a unified LabItem (Sticker)
     if (showChemicalEditor) {
         BackHandler {
             showChemicalEditor = false
@@ -703,17 +704,29 @@ fun ChemSchematicScreen(
                 val spawnCanvasCenterX = (screenCenterX - canvasOffsetX) / canvasScale
                 val spawnCanvasCenterY = (screenCenterY - canvasOffsetY) / canvasScale
 
-                val centeredOffset = Offset(
-                    x = spawnCanvasCenterX - exportedBitmap.width / 2f,
-                    y = spawnCanvasCenterY - exportedBitmap.height / 2f
+                val (molWidthDp, molHeightDp) = BitmapUtils.getToolDimensionsDp(
+                    context = context,
+                    tool = ChemicalTool.ImportedMoleculeTool,
+                    baseSizeDp = 120f,
+                    customBitmap = exportedBitmap
                 )
-                val newMol = ImportedMolecule(
+                val initialWidthPx = with(density) { molWidthDp.dp.toPx() }
+                val initialHeightPx = with(density) { molHeightDp.dp.toPx() }
+
+                val spawnX = spawnCanvasCenterX - (initialWidthPx / 2f)
+                val spawnY = spawnCanvasCenterY - (initialHeightPx / 2f)
+
+                val moleculeItem = ImportedMolecule(
                     bitmap = exportedBitmap,
-                    offset = centeredOffset
-                )
-                importedMolecules.add(newMol)
-                selectedMolecule = newMol
-                selectedStickerId = null
+                    offset = Offset(spawnX, spawnY)
+                ).toSticker()
+
+                isDrawingMode = false
+                isEraserMode = false
+                activeArrowTool = null
+                selectedVectorArrowId = null
+                stickers.add(moleculeItem)
+                selectedStickerId = moleculeItem.id
                 saveState()
                 showChemicalEditor = false
             },
@@ -876,7 +889,7 @@ fun ChemSchematicScreen(
                         }
 
                         // 7. [Delete All] Clear Canvas Button
-                        val hasContentToClear = stickers.isNotEmpty() || drawnPaths.isNotEmpty() || importedMolecules.isNotEmpty() || vectorArrows.isNotEmpty()
+                        val hasContentToClear = stickers.isNotEmpty() || drawnPaths.isNotEmpty() || vectorArrows.isNotEmpty()
                         IconButton(
                             onClick = {
                                 if (hasContentToClear) showClearDialog = true
@@ -968,7 +981,6 @@ fun ChemSchematicScreen(
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             var wasMultiTouch = false
-                            var transformedMolecule = false
                             do {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                                 val pointerCount = event.changes.count { it.pressed }
@@ -976,24 +988,9 @@ fun ChemSchematicScreen(
                                     wasMultiTouch = true
                                     val zoom = event.calculateZoom()
                                     val pan = event.calculatePan()
-                                    val rotationChange = event.calculateRotation()
                                     val centroid = event.calculateCentroid(useCurrent = true)
 
-                                    val activeMol = selectedMolecule
-                                    if (activeMol != null && !isDrawingMode && !isEraserMode) {
-                                        val idx = importedMolecules.indexOfFirst { it.id == activeMol.id }
-                                        if (idx >= 0 && (zoom != 1f || pan != Offset.Zero || rotationChange != 0f)) {
-                                            val current = importedMolecules[idx]
-                                            val updated = current.copy(
-                                                scale = (current.scale * zoom).coerceIn(0.2f, 5f),
-                                                offset = current.offset + (pan / canvasScale),
-                                                rotation = (current.rotation + rotationChange) % 360f
-                                            )
-                                            importedMolecules[idx] = updated
-                                            selectedMolecule = updated
-                                            transformedMolecule = true
-                                        }
-                                    } else if (zoom != 1f || pan != Offset.Zero) {
+                                    if (zoom != 1f || pan != Offset.Zero) {
                                         val oldScale = canvasScale
                                         val newScale = (oldScale * zoom).coerceIn(0.15f, 6.0f)
                                         val scaleRatio = newScale / oldScale
@@ -1014,12 +1011,9 @@ fun ChemSchematicScreen(
                                     }
                                 }
                             } while (event.changes.any { it.pressed })
-                            if (transformedMolecule) {
-                                saveState()
-                            }
                         }
                     }
-                    .pointerInput(isDrawingMode, isEraserMode, activeArrowTool, importedMolecules.size, vectorArrows.size) {
+                    .pointerInput(isDrawingMode, isEraserMode, activeArrowTool, vectorArrows.size) {
                         if (!isDrawingMode && !isEraserMode && activeArrowTool == null) {
                             detectTapGestures(
                                 onTap = { screenTap ->
@@ -1030,22 +1024,12 @@ fun ChemSchematicScreen(
                                     val hitArrow = vectorArrows.asReversed().firstOrNull { arrow ->
                                         hitTestVectorArrow(canvasTap, arrow)
                                     }
-                                    val hitMol = importedMolecules.asReversed().firstOrNull { mol ->
-                                        hitTestMolecule(canvasTap, mol)
-                                    }
                                     when {
                                         hitArrow != null -> {
                                             selectedVectorArrowId = hitArrow.id
-                                            selectedMolecule = null
-                                            selectedStickerId = null
-                                        }
-                                        hitMol != null -> {
-                                            selectedMolecule = hitMol
-                                            selectedVectorArrowId = null
                                             selectedStickerId = null
                                         }
                                         else -> {
-                                            selectedMolecule = null
                                             selectedVectorArrowId = null
                                             selectedStickerId = null
                                         }
@@ -1068,10 +1052,11 @@ fun ChemSchematicScreen(
                         }
                         .testTag("canvas_area")
                 ) {
-                    if (stickers.isEmpty() && drawnPaths.isEmpty() && importedMolecules.isEmpty() && vectorArrows.isEmpty() && activeDrawingStroke == null && dragStart == null) {
+                    if (stickers.isEmpty() && drawnPaths.isEmpty() && vectorArrows.isEmpty() && activeDrawingStroke == null && dragStart == null) {
                         CenterCanvasWatermark(canvasDimensionPx)
                     }
 
+                    // Unified rendering for all LabItems (both glassware and imported molecules)
                     stickers.forEach { sticker ->
                         key(sticker.id) {
                             SmoothDraggableSticker(
@@ -1079,7 +1064,6 @@ fun ChemSchematicScreen(
                                 onSelect = {
                                     if (!isDrawingMode && !isEraserMode && activeArrowTool == null) {
                                         selectedStickerId = sticker.id
-                                        selectedMolecule = null
                                         selectedVectorArrowId = null
                                     }
                                 },
@@ -1104,148 +1088,108 @@ fun ChemSchematicScreen(
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(isDrawingMode, isEraserMode, activeArrowTool, importedMolecules.size, vectorArrows.size) {
-                                if (!isDrawingMode && !isEraserMode) {
-                                    var draggingArrowEndpoint: Pair<String, Boolean>? = null // (arrowId, isStart)
-                                    var draggingWholeArrowId: String? = null
-                                    detectDragGestures(
-                                        onDragStart = { startOffset ->
-                                            draggingArrowEndpoint = null
-                                            draggingWholeArrowId = null
-                                            if (activeArrowTool != null) {
-                                                // Interactive Drag-to-Draw for VectorArrow
-                                                dragStart = startOffset
-                                                dragCurrent = startOffset
-                                                selectedStickerId = null
-                                                selectedMolecule = null
-                                                selectedVectorArrowId = null
-                                            } else {
-                                                // 1. Check if grabbing an endpoint of an existing VectorArrow
-                                                val endpointHit = vectorArrows.asReversed().firstNotNullOfOrNull { arrow ->
-                                                    when {
-                                                        (startOffset - arrow.start).getDistance() <= 34f -> arrow.id to true
-                                                        (startOffset - arrow.end).getDistance() <= 34f -> arrow.id to false
-                                                        else -> null
-                                                    }
-                                                }
-                                                if (endpointHit != null) {
-                                                    draggingArrowEndpoint = endpointHit
-                                                    selectedVectorArrowId = endpointHit.first
-                                                    selectedMolecule = null
-                                                    selectedStickerId = null
-                                                    return@detectDragGestures
-                                                }
+                            .pointerInput(isDrawingMode, isEraserMode, activeArrowTool, vectorArrows.size) {
+                                if (!isDrawingMode && !isEraserMode && (activeArrowTool != null || vectorArrows.isNotEmpty())) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = true)
+                                        val startOffset = down.position
+                                        var draggingArrowEndpoint: Pair<String, Boolean>? = null
+                                        var draggingWholeArrowId: String? = null
 
-                                                // 2. Check if grabbing the shaft/body of an existing VectorArrow
+                                        if (activeArrowTool != null) {
+                                            down.consume()
+                                            dragStart = startOffset
+                                            dragCurrent = startOffset
+                                            selectedStickerId = null
+                                            selectedVectorArrowId = null
+                                        } else {
+                                            val endpointHit = vectorArrows.asReversed().firstNotNullOfOrNull { arrow ->
+                                                when {
+                                                    (startOffset - arrow.start).getDistance() <= 34f -> arrow.id to true
+                                                    (startOffset - arrow.end).getDistance() <= 34f -> arrow.id to false
+                                                    else -> null
+                                                }
+                                            }
+                                            if (endpointHit != null) {
+                                                down.consume()
+                                                draggingArrowEndpoint = endpointHit
+                                                selectedVectorArrowId = endpointHit.first
+                                                selectedStickerId = null
+                                            } else {
                                                 val shaftHit = vectorArrows.asReversed().firstOrNull { arrow ->
                                                     hitTestVectorArrow(startOffset, arrow)
                                                 }
                                                 if (shaftHit != null) {
+                                                    down.consume()
                                                     draggingWholeArrowId = shaftHit.id
                                                     selectedVectorArrowId = shaftHit.id
-                                                    selectedMolecule = null
                                                     selectedStickerId = null
-                                                    return@detectDragGestures
+                                                } else {
+                                                    // Not an arrow touch; allow SmoothDraggableSticker or viewport to handle it
+                                                    return@awaitEachGesture
                                                 }
+                                            }
+                                        }
 
-                                                // 3. Otherwise hit-test imported molecules
-                                                val hitMolecule = importedMolecules.asReversed().firstOrNull { mol ->
-                                                    hitTestMolecule(startOffset, mol)
-                                                }
-                                                selectedMolecule = hitMolecule
-                                                if (hitMolecule != null) {
-                                                    selectedStickerId = null
-                                                    selectedVectorArrowId = null
-                                                }
-                                            }
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            if (activeArrowTool != null && dragStart != null) {
-                                                change.consume()
-                                                dragCurrent = change.position
-                                            } else if (draggingArrowEndpoint != null) {
-                                                val (arrowId, isStart) = draggingArrowEndpoint!!
-                                                val idx = vectorArrows.indexOfFirst { it.id == arrowId }
-                                                if (idx >= 0) {
-                                                    change.consume()
-                                                    val cur = vectorArrows[idx]
-                                                    vectorArrows[idx] = if (isStart) {
-                                                        cur.copy(start = cur.start + dragAmount)
-                                                    } else {
-                                                        cur.copy(end = cur.end + dragAmount)
-                                                    }
-                                                }
-                                            } else if (draggingWholeArrowId != null) {
-                                                val idx = vectorArrows.indexOfFirst { it.id == draggingWholeArrowId }
-                                                if (idx >= 0) {
-                                                    change.consume()
-                                                    val cur = vectorArrows[idx]
-                                                    vectorArrows[idx] = cur.copy(
-                                                        start = cur.start + dragAmount,
-                                                        end = cur.end + dragAmount
-                                                    )
-                                                }
-                                            } else {
-                                                val activeMol = selectedMolecule
-                                                if (activeMol != null) {
-                                                    val idx = importedMolecules.indexOfFirst { it.id == activeMol.id }
-                                                    if (idx >= 0) {
-                                                        change.consume()
-                                                        val current = importedMolecules[idx]
-                                                        val updated = current.copy(
-                                                            offset = current.offset + dragAmount
-                                                        )
-                                                        importedMolecules[idx] = updated
-                                                        selectedMolecule = updated
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            if (activeArrowTool != null && dragStart != null && dragCurrent != null) {
-                                                val startPt = dragStart!!
-                                                val endPt = dragCurrent!!
-                                                if ((endPt - startPt).getDistance() >= 12f) {
-                                                    val created = VectorArrow(
-                                                        start = startPt,
-                                                        end = endPt,
-                                                        type = activeArrowTool!!
-                                                    )
-                                                    vectorArrows.add(created)
-                                                    selectedVectorArrowId = created.id
-                                                    saveState()
-                                                }
+                                        var hasModifiedArrow = false
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            if (event.changes.count { it.pressed } >= 2) {
                                                 dragStart = null
                                                 dragCurrent = null
-                                            } else if (draggingArrowEndpoint != null || draggingWholeArrowId != null || selectedMolecule != null) {
+                                                break
+                                            }
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change != null && change.pressed && !change.isConsumed) {
+                                                val dragAmount = change.positionChange()
+                                                if (activeArrowTool != null && dragStart != null) {
+                                                    change.consume()
+                                                    dragCurrent = change.position
+                                                } else if (draggingArrowEndpoint != null && dragAmount != Offset.Zero) {
+                                                    val (arrowId, isStart) = draggingArrowEndpoint
+                                                    val idx = vectorArrows.indexOfFirst { it.id == arrowId }
+                                                    if (idx >= 0) {
+                                                        change.consume()
+                                                        val cur = vectorArrows[idx]
+                                                        vectorArrows[idx] = if (isStart) {
+                                                            cur.copy(start = cur.start + dragAmount)
+                                                        } else {
+                                                            cur.copy(end = cur.end + dragAmount)
+                                                        }
+                                                        hasModifiedArrow = true
+                                                    }
+                                                } else if (draggingWholeArrowId != null && dragAmount != Offset.Zero) {
+                                                    val idx = vectorArrows.indexOfFirst { it.id == draggingWholeArrowId }
+                                                    if (idx >= 0) {
+                                                        change.consume()
+                                                        val cur = vectorArrows[idx]
+                                                        vectorArrows[idx] = cur.copy(
+                                                            start = cur.start + dragAmount,
+                                                            end = cur.end + dragAmount
+                                                        )
+                                                        hasModifiedArrow = true
+                                                    }
+                                                }
+                                            }
+                                        } while (change?.pressed == true)
+
+                                        if (activeArrowTool != null && dragStart != null && dragCurrent != null) {
+                                            val startPt = dragStart!!
+                                            val endPt = dragCurrent!!
+                                            if ((endPt - startPt).getDistance() >= 12f) {
+                                                val created = VectorArrow(
+                                                    start = startPt,
+                                                    end = endPt,
+                                                    type = activeArrowTool!!
+                                                )
+                                                vectorArrows.add(created)
+                                                selectedVectorArrowId = created.id
                                                 saveState()
                                             }
-                                            draggingArrowEndpoint = null
-                                            draggingWholeArrowId = null
-                                        },
-                                        onDragCancel = {
                                             dragStart = null
                                             dragCurrent = null
-                                            draggingArrowEndpoint = null
-                                            draggingWholeArrowId = null
-                                        }
-                                    )
-                                }
-                            }
-                            .pointerInput(isDrawingMode, isEraserMode, activeArrowTool, selectedMolecule?.id) {
-                                if (!isDrawingMode && !isEraserMode && activeArrowTool == null && selectedMolecule != null) {
-                                    detectTransformGestures { _, pan, zoom, rotation ->
-                                        val activeMol = selectedMolecule ?: return@detectTransformGestures
-                                        val idx = importedMolecules.indexOfFirst { it.id == activeMol.id }
-                                        if (idx >= 0) {
-                                            val current = importedMolecules[idx]
-                                            val updated = current.copy(
-                                                offset = current.offset + pan,
-                                                scale = (current.scale * zoom).coerceIn(0.2f, 5f),
-                                                rotation = (current.rotation + rotation) % 360f
-                                            )
-                                            importedMolecules[idx] = updated
-                                            selectedMolecule = updated
+                                        } else if (hasModifiedArrow) {
+                                            saveState()
                                         }
                                     }
                                 }
@@ -1257,35 +1201,6 @@ fun ChemSchematicScreen(
                         }
                         activeDrawingStroke?.let { stroke ->
                             drawSmoothPathOnScope(stroke)
-                        }
-
-                        // Draw all imported 2D molecules with scale, rotation, and selection dashed bounding box
-                        importedMolecules.forEach { mol ->
-                            val isSelected = selectedMolecule?.id == mol.id
-                            withTransform({
-                                translate(mol.offset.x, mol.offset.y)
-                                scale(mol.scale, mol.scale, pivot = Offset.Zero)
-                                rotate(mol.rotation, pivot = Offset(mol.bitmap.width / 2f, mol.bitmap.height / 2f))
-                            }) {
-                                drawImage(
-                                    image = mol.bitmap,
-                                    topLeft = Offset.Zero
-                                )
-                                if (isSelected) {
-                                    drawRect(
-                                        color = Color(0xFF3B82F6),
-                                        topLeft = Offset.Zero,
-                                        size = Size(
-                                            mol.bitmap.width.toFloat(),
-                                            mol.bitmap.height.toFloat()
-                                        ),
-                                        style = Stroke(
-                                            width = 2.dp.toPx() / mol.scale.coerceAtLeast(0.2f),
-                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                                        )
-                                    )
-                                }
-                            }
                         }
 
                         // Draw all committed dynamic vector arrows
@@ -1856,7 +1771,6 @@ fun ChemSchematicScreen(
                                                 isDrawingMode = false
                                                 isEraserMode = false
                                                 selectedStickerId = null
-                                                selectedMolecule = null
                                                 activeArrowTool = if (activeArrowTool == vectorArrowType) null else vectorArrowType
                                             }
                                             tool is ChemicalTool.TextFormula -> {
@@ -1882,16 +1796,14 @@ fun ChemSchematicScreen(
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             title = { Text("Clear Entire Canvas?") },
-            text = { Text("This will delete all stickers, vector arrows, formulas, and freehand drawings from the canvas.") },
+            text = { Text("This will delete all stickers, molecules, vector arrows, formulas, and freehand drawings from the canvas.") },
             confirmButton = {
                 Button(
                     onClick = {
                         stickers.clear()
                         drawnPaths.clear()
-                        importedMolecules.clear()
                         vectorArrows.clear()
                         selectedStickerId = null
-                        selectedMolecule = null
                         selectedVectorArrowId = null
                         showClearDialog = false
                         saveState()

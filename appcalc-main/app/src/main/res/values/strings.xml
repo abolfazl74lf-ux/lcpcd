@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Lab Materials</string>
+    <string name="channel_timelapse_name">Timelapse Service</string>
+    <string name="channel_timelapse_desc">Foreground service for background timelapse photography</string>
+    <string name="channel_timelapse_alerts_name">Timelapse Alerts</string>
+    <string name="channel_timelapse_alerts_desc">Notifications and alerts for timelapse capture status</string>
+    <string name="notification_timelapse_running">%1$d photos captured • %2$s remaining</string>
+    <string name="notification_timelapse_title">Timelapse Active</string>
+    <string name="action_timelapse_stop">Stop</string>
+</resources>

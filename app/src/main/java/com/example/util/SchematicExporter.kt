@@ -425,7 +425,15 @@ object SchematicExporter {
         )
 
         val stickerInfos = stickers.map { sticker ->
-            val (toolWDp, toolHDp) = BitmapUtils.getToolDimensionsDp(context, sticker.tool, 120f, sticker.customText, sticker.arrowLength, sticker.curvature)
+            val (toolWDp, toolHDp) = BitmapUtils.getToolDimensionsDp(
+                context = context,
+                tool = sticker.tool,
+                baseSizeDp = 120f,
+                customText = sticker.customText,
+                arrowLength = sticker.arrowLength,
+                curvature = sticker.curvature,
+                customBitmap = sticker.customBitmap
+            )
             val unzoomedW = toolWDp * density
             val unzoomedH = toolHDp * density
 
@@ -583,6 +591,38 @@ object SchematicExporter {
                     paintAlpha = textAlpha
                 )
                 canvas.restore()
+            } else if (sticker.customBitmap != null) {
+                val customBmp = sticker.customBitmap.asAndroidBitmap()
+                if (customBmp.width > 0 && customBmp.height > 0) {
+                    val matrix = Matrix()
+                    val flipX = if (sticker.isFlippedHorizontally) -1f else 1f
+                    val baseScaleX = unzoomedW / customBmp.width.toFloat()
+                    val baseScaleY = unzoomedH / customBmp.height.toFloat()
+                    val uniformScale = minOf(baseScaleX, baseScaleY) * sticker.scale
+
+                    matrix.postTranslate(-customBmp.width / 2f, -customBmp.height / 2f)
+                    matrix.postScale(uniformScale * flipX, uniformScale)
+                    matrix.postRotate(sticker.rotation)
+
+                    val destCenterX = (sticker.offsetX - minX + padding) + (unzoomedW / 2f)
+                    val destCenterY = (sticker.offsetY - minY + padding) + (unzoomedH / 2f)
+                    matrix.postTranslate(destCenterX, destCenterY)
+
+                    val paint = Paint().apply {
+                        isAntiAlias = true
+                        isFilterBitmap = true
+                        isDither = true
+                        alpha = (sticker.alpha.coerceIn(0f, 1f) * 255).toInt()
+                        if (sticker.tintColor != null) {
+                            colorFilter = PorterDuffColorFilter(
+                                sticker.tintColor.toArgb(),
+                                PorterDuff.Mode.SRC_IN
+                            )
+                        }
+                    }
+
+                    canvas.drawBitmap(customBmp, matrix, paint)
+                }
             } else {
                 val squareBmp = BitmapUtils.getToolSquareBitmap(context, sticker.tool)
                 if (squareBmp.width > 0 && squareBmp.height > 0) {

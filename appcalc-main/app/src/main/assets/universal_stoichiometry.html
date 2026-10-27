@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Universal Stoichiometry - Substance Card</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --card-border: rgba(255, 255, 255, 0.08);
+            --primary: #3b82f6;
+            --primary-container: rgba(59, 130, 246, 0.18);
+            --primary-hover: #2563eb;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --text-secondary: #cbd5e1;
+            --badge-bg: rgba(59, 130, 246, 0.12);
+            --badge-border: rgba(59, 130, 246, 0.3);
+            --toggle-bg: #0f172a;
+            --toggle-active: #3b82f6;
+            --input-bg: #0f172a;
+            --input-border: #334155;
+            --input-focus: #3b82f6;
+            --chip-bg: rgba(255, 255, 255, 0.05);
+            --chip-border: rgba(255, 255, 255, 0.12);
+            --chip-active-bg: rgba(59, 130, 246, 0.25);
+            --chip-active-border: #3b82f6;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 580px;
+        }
+
+        /* Card Container */
+        .stoichiometry-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            border: 1px solid var(--card-border);
+            padding: 18px 20px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
+        }
+
+        /* 1. Card Header with Mode Selector */
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .header-title-box {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .header-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: var(--primary-container);
+            color: var(--primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .header-icon svg {
+            width: 20px;
+            height: 20px;
+            fill: currentColor;
+        }
+
+        .card-title {
+            font-size: 17px;
+            font-weight: 700;
+            color: var(--text-main);
+            letter-spacing: -0.01em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Mode Switcher Toggle */
+        .mode-toggle-group {
+            display: flex;
+            align-items: center;
+            background: var(--toggle-bg);
+            border-radius: 20px;
+            padding: 3px;
+            border: 1px solid var(--card-border);
+            flex-shrink: 0;
+            white-space: nowrap;
+        }
+
+        .mode-toggle-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 6px 12px;
+            font-size: 13px;
+            font-weight: 500;
+            border-radius: 16px;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            outline: none;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .mode-toggle-btn.active {
+            background: var(--toggle-active);
+            color: #ffffff;
+            font-weight: 600;
+            box-shadow: 0 2px 6px rgba(59, 130, 246, 0.35);
+        }
+
+        .mode-toggle-btn:hover:not(.active) {
+            color: var(--text-secondary);
+        }
+
+        /* 2. Formula Input Field */
+        .form-group {
+            margin-bottom: 12px;
+            position: relative;
+        }
+
+        .input-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+        }
+
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .formula-input {
+            width: 100%;
+            background: var(--input-bg);
+            border: 1px solid var(--input-border);
+            border-radius: 10px;
+            padding: 12px 40px 12px 14px;
+            color: var(--text-main);
+            font-size: 15px;
+            font-family: 'SF Mono', Monaco, Consolas, 'Courier New', monospace;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .formula-input:focus {
+            border-color: var(--input-focus);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+        }
+
+        .input-clear-btn {
+            position: absolute;
+            right: 10px;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 18px;
+            cursor: pointer;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.15s, background-color 0.15s;
+        }
+
+        .input-clear-btn:hover {
+            color: var(--text-main);
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .supporting-text {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 5px;
+            line-height: 1.4;
+        }
+
+        .supporting-text.error {
+            color: #ef4444;
+            font-weight: 500;
+        }
+
+        /* 3. Recent Compounds Dynamic History Row */
+        .recent-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 10px;
+            margin-bottom: 14px;
+            overflow: hidden;
+        }
+
+        .recent-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-muted);
+            flex-shrink: 0;
+        }
+
+        .recent-label svg {
+            width: 14px;
+            height: 14px;
+            fill: currentColor;
+        }
+
+        .recent-chips-container {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            padding-bottom: 2px;
+        }
+
+        .recent-chips-container::-webkit-scrollbar {
+            display: none;
+        }
+
+        .recent-chip {
+            background: var(--chip-bg);
+            border: 1px solid var(--chip-border);
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-family: 'SF Mono', Monaco, Consolas, 'Courier New', monospace;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 12px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.15s ease;
+            user-select: none;
+        }
+
+        .recent-chip:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text-main);
+            border-color: rgba(255, 255, 255, 0.25);
+        }
+
+        .recent-chip.active {
+            background: var(--chip-active-bg);
+            border-color: var(--chip-active-border);
+            color: #60a5fa;
+            font-weight: 700;
+        }
+
+        /* 4. Molar Mass Result KPI Badge */
+        .molar-mass-badge {
+            background: var(--badge-bg);
+            border: 1px solid var(--badge-border);
+            border-radius: 12px;
+            padding: 12px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .molar-mass-info {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .molar-mass-label {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #93c5fd;
+        }
+
+        .molar-mass-value {
+            font-size: 20px;
+            font-weight: 700;
+            color: #ffffff;
+            font-feature-settings: "tnum";
+            font-variant-numeric: tabular-nums;
+        }
+
+        .molar-mass-value span {
+            font-size: 14px;
+            font-weight: 500;
+            color: #bfdbfe;
+            margin-left: 2px;
+        }
+
+        .copy-btn {
+            background: rgba(59, 130, 246, 0.15);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 8px;
+            color: #93c5fd;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .copy-btn:hover {
+            background: rgba(59, 130, 246, 0.3);
+            color: #ffffff;
+        }
+
+        .copy-btn svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
+        }
+
+        .copy-toast {
+            font-size: 11px;
+            color: #34d399;
+            font-weight: 500;
+            margin-right: 8px;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .copy-toast.visible {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="stoichiometry-card" id="substance_card">
+        <!-- 1. Header with Mode Selector -->
+        <div class="card-header">
+            <div class="header-title-box">
+                <div class="header-icon">
+                    <!-- Science Flask Icon -->
+                    <svg viewBox="0 0 24 24">
+                        <path d="M19.8 18.4L14 9.5V4h1V2H9v2h1v5.5L4.2 18.4C3.5 19.5 4.3 21 5.6 21h12.8c1.3 0 2.1-1.5 1.4-2.6zM6.5 19l4.5-7h2l4.5 7H6.5z"/>
+                    </svg>
+                </div>
+                <h2 class="card-title">Substance</h2>
+            </div>
+
+            <!-- Mode Toggle Switcher -->
+            <div class="mode-toggle-group" role="tablist">
+                <button type="button" class="mode-toggle-btn active" id="btn_mode_formula" onclick="setMode('formula')">Formula</button>
+                <button type="button" class="mode-toggle-btn" id="btn_mode_manual" onclick="setMode('manual')">Manual Mw</button>
+            </div>
+        </div>
+
+        <!-- Formula Mode View -->
+        <div id="formula_mode_container">
+            <div class="form-group">
+                <label class="input-label" for="formula_input">Chemical Formula</label>
+                <div class="input-wrapper">
+                    <input 
+                        type="text" 
+                        id="formula_input" 
+                        class="formula-input" 
+                        placeholder="e.g. H2SO4, NaCl, C6H12O6" 
+                        value="H2O" 
+                        autocomplete="off" 
+                        spellcheck="false"
+                        oninput="handleFormulaInput(this.value)"
+                    />
+                    <button type="button" class="input-clear-btn" onclick="clearFormula()" title="Clear Formula">&times;</button>
+                </div>
+                <div class="supporting-text" id="formula_supporting">Standard formula parser supports brackets and hydrates (e.g. CuSO4*5H2O)</div>
+            </div>
+
+            <!-- 2. Recent Compounds Dynamic History -->
+            <div class="recent-row" id="recent_row">
+                <div class="recent-label">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>
+                    </svg>
+                    <span>Recent:</span>
+                </div>
+                <div class="recent-chips-container" id="recent_chips">
+                    <!-- Dynamic chips populated from localStorage -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Manual Mw Mode View (Hidden by default) -->
+        <div id="manual_mode_container" style="display: none;">
+            <div class="form-group">
+                <label class="input-label" for="manual_mw_input">Molecular Weight (Mw)</label>
+                <div class="input-wrapper">
+                    <input 
+                        type="number" 
+                        step="any" 
+                        id="manual_mw_input" 
+                        class="formula-input" 
+                        placeholder="e.g. 18.015" 
+                        value="18.015" 
+                        oninput="handleManualMwInput(this.value)"
+                    />
+                </div>
+                <div class="supporting-text" id="manual_supporting">Enter custom compound molar mass in g/mol</div>
+            </div>
+        </div>
+
+        <!-- 3. Molar Mass Result Polish -->
+        <div class="molar-mass-badge">
+            <div class="molar-mass-info">
+                <span class="molar-mass-label">Molar Mass (Mw)</span>
+                <div class="molar-mass-value" id="mw_display">18.015 <span>g/mol</span></div>
+            </div>
+            <div style="display: flex; align-items: center;">
+                <span class="copy-toast" id="copy_toast">Copied!</span>
+                <button type="button" class="copy-btn" onclick="copyMolarMass()" title="Copy Molar Mass">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Periodic Table weights for instant client-side calculation
+    const ATOMIC_WEIGHTS = {
+        H: 1.008, He: 4.0026, Li: 6.94, Be: 9.0122, B: 10.81, C: 12.011, N: 14.007,
+        O: 15.999, F: 18.998, Ne: 20.180, Na: 22.990, Mg: 24.305, Al: 26.982, Si: 28.085,
+        P: 30.974, S: 32.06, Cl: 35.45, K: 39.098, Ar: 39.948, Ca: 40.078, Sc: 44.956,
+        Ti: 47.867, V: 50.942, Cr: 51.996, Mn: 54.938, Fe: 55.845, Co: 58.933, Ni: 58.693,
+        Cu: 63.546, Zn: 65.38, Ga: 69.723, Ge: 72.63, As: 74.922, Se: 78.971, Br: 79.904,
+        Kr: 83.798, Rb: 85.468, Sr: 87.62, Ag: 107.868, I: 126.904, Ba: 137.327, Pt: 195.084,
+        Au: 196.967, Hg: 200.592, Pb: 207.2
+    };
+
+    const DEFAULT_RECENTS = ['H2O', 'NaCl', 'EtOH', 'H2SO4'];
+    let currentMode = 'formula';
+    let currentFormula = 'H2O';
+    let currentMw = 18.015;
+
+    // LocalStorage manager for recent compounds (Max 5 unique items)
+    function getRecentFormulas() {
+        try {
+            const raw = localStorage.getItem('recentFormulas');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+            }
+        } catch (e) {}
+        return DEFAULT_RECENTS;
+    }
+
+    function saveRecentFormula(formula) {
+        if (!formula || formula.trim().length < 2) return;
+        const clean = formula.trim();
+        let list = getRecentFormulas();
+        list = [clean, ...list.filter(item => item.toUpperCase() !== clean.toUpperCase())].slice(0, 5);
+        try {
+            localStorage.setItem('recentFormulas', JSON.stringify(list));
+        } catch (e) {}
+        renderRecentChips();
+    }
+
+    function renderRecentChips() {
+        const container = document.getElementById('recent_chips');
+        const list = getRecentFormulas();
+        container.innerHTML = '';
+        list.forEach(formula => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'recent-chip' + (currentFormula.toUpperCase() === formula.toUpperCase() ? ' active' : '');
+            chip.textContent = formula;
+            chip.onclick = () => selectRecent(formula);
+            container.appendChild(chip);
+        });
+    }
+
+    function selectRecent(formula) {
+        document.getElementById('formula_input').value = formula;
+        handleFormulaInput(formula);
+        saveRecentFormula(formula);
+    }
+
+    // Chemical Formula Parser
+    function parseFormula(formula) {
+        let clean = formula.replace(/\s+/g, '');
+        // Expand common abbreviations
+        clean = clean.replace(/EtOH/gi, 'C2H5OH')
+                     .replace(/MeOH/gi, 'CH3OH')
+                     .replace(/Ac/gi, 'C2H3O');
+
+        // Handle hydrates (e.g. CuSO4*5H2O)
+        if (clean.includes('*') || clean.includes('·')) {
+            const parts = clean.split(/[*·]/);
+            let total = parseSimpleFormula(parts[0]);
+            for (let i = 1; i < parts.length; i++) {
+                const sub = parts[i];
+                const match = sub.match(/^(\d*)(.*)$/);
+                const multiplier = match && match[1] ? parseInt(match[1], 10) : 1;
+                const waterCounts = parseSimpleFormula(match ? match[2] : sub);
+                for (const [elem, count] of Object.entries(waterCounts)) {
+                    total[elem] = (total[elem] || 0) + count * multiplier;
+                }
+            }
+            return total;
+        }
+        return parseSimpleFormula(clean);
+    }
+
+    function parseSimpleFormula(str) {
+        const counts = {};
+        const regex = /([A-Z][a-z]?|\(|\))(\d*)/g;
+        let match;
+        const stack = [{}];
+
+        while ((match = regex.exec(str)) !== null) {
+            const token = match[1];
+            const num = match[2] ? parseInt(match[2], 10) : 1;
+
+            if (token === '(') {
+                stack.push({});
+            } else if (token === ')') {
+                const top = stack.pop();
+                const parent = stack[stack.length - 1];
+                for (const [elem, cnt] of Object.entries(top)) {
+                    parent[elem] = (parent[elem] || 0) + cnt * num;
+                }
+            } else {
+                const current = stack[stack.length - 1];
+                current[token] = (current[token] || 0) + num;
+            }
+        }
+
+        const result = stack[0];
+        return result;
+    }
+
+    function calculateMolarMass(formula) {
+        try {
+            const counts = parseFormula(formula);
+            let totalMw = 0;
+            for (const [elem, count] of Object.entries(counts)) {
+                const weight = ATOMIC_WEIGHTS[elem];
+                if (!weight) return null;
+                totalMw += weight * count;
+            }
+            return totalMw > 0 ? totalMw : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function handleFormulaInput(value) {
+        currentFormula = value.trim();
+        const supporting = document.getElementById('formula_supporting');
+        if (!currentFormula) {
+            supporting.textContent = "Please enter a chemical formula";
+            supporting.className = "supporting-text error";
+            updateMwDisplay(0);
+            return;
+        }
+
+        const mw = calculateMolarMass(currentFormula);
+        if (mw !== null) {
+            supporting.textContent = "Standard formula parser supports brackets and hydrates (e.g. CuSO4*5H2O)";
+            supporting.className = "supporting-text";
+            currentMw = mw;
+            updateMwDisplay(mw);
+            saveRecentFormula(currentFormula);
+        } else {
+            supporting.textContent = "Unrecognized element or invalid formula syntax";
+            supporting.className = "supporting-text error";
+        }
+    }
+
+    function handleManualMwInput(value) {
+        const val = parseFloat(value);
+        if (!isNaN(val) && val > 0) {
+            currentMw = val;
+            updateMwDisplay(val);
+        }
+    }
+
+    function clearFormula() {
+        const input = document.getElementById('formula_input');
+        input.value = '';
+        input.focus();
+        handleFormulaInput('');
+    }
+
+    function setMode(mode) {
+        currentMode = mode;
+        const btnFormula = document.getElementById('btn_mode_formula');
+        const btnManual = document.getElementById('btn_mode_manual');
+        const containerFormula = document.getElementById('formula_mode_container');
+        const containerManual = document.getElementById('manual_mode_container');
+
+        if (mode === 'formula') {
+            btnFormula.classList.add('active');
+            btnManual.classList.remove('active');
+            containerFormula.style.display = 'block';
+            containerManual.style.display = 'none';
+            handleFormulaInput(document.getElementById('formula_input').value);
+        } else {
+            btnManual.classList.add('active');
+            btnFormula.classList.remove('active');
+            containerFormula.style.display = 'none';
+            containerManual.style.display = 'block';
+            handleManualMwInput(document.getElementById('manual_mw_input').value);
+        }
+    }
+
+    function updateMwDisplay(val) {
+        const el = document.getElementById('mw_display');
+        const formatted = val > 0 ? (val < 1000 ? val.toFixed(3) : val.toFixed(2)) : '0.000';
+        el.innerHTML = `${formatted} <span>g/mol</span>`;
+        renderRecentChips();
+    }
+
+    function copyMolarMass() {
+        const text = currentMw.toFixed(3) + " g/mol";
+        navigator.clipboard.writeText(text).then(() => {
+            const toast = document.getElementById('copy_toast');
+            toast.classList.add('visible');
+            setTimeout(() => toast.classList.remove('visible'), 1600);
+        });
+    }
+
+    // Initialize on load
+    document.addEventListener('DOMContentLoaded', () => {
+        renderRecentChips();
+        handleFormulaInput('H2O');
+    });
+</script>
+
+</body>
+</html>

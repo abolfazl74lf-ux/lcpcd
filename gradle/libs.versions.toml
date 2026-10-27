@@ -79,9 +79,9 @@ coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coilCompose"
 converter-moshi = { module = "com.squareup.retrofit2:converter-moshi", version.ref = "converterMoshi" }
 firebase-ai = { module = "com.google.firebase:firebase-ai" }
 firebase-appcheck-debug = { module = "com.google.firebase:firebase-appcheck-debug" }
-firebase-appcheck-recaptcha = { module = "com.google.firebase:firebase-appcheck-recaptcha" }
+firebase-appcheck-recaptcha = { module = "com.google.firebase:firebase-appcheck-recaptcha", version = "19.2.0" }
 firebase-auth = { module = "com.google.firebase:firebase-auth" }
-firebase-bom = { module = "com.google.firebase:firebase-bom", version = "33.10.0" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version = "34.10.0" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
 googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
 junit = { module = "junit:junit", version.ref = "junit" }

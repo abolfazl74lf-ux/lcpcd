@@ -2,6 +2,7 @@ package com.example.model
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import com.example.R
 import java.util.UUID
 
@@ -151,6 +152,7 @@ sealed class ChemicalTool(
     object Molecule : ChemicalTool("molecule", "Molecule Bond", ToolCategory.ACCESSORIES, R.drawable.molecule)
     object Hazard : ChemicalTool("hazard", "Hazard Diamond", ToolCategory.ACCESSORIES, R.drawable.hazard)
     object TextFormula : ChemicalTool("text_formula", "Formula / Label", ToolCategory.ACCESSORIES, null, "H₂O")
+    object ImportedMoleculeTool : ChemicalTool("imported_molecule", "Imported Molecule", ToolCategory.ACCESSORIES)
 
     companion object {
         val ALL_TOOLS: List<ChemicalTool> = listOf(
@@ -287,25 +289,39 @@ sealed class ChemicalTool(
     }
 }
 
+interface CanvasObject {
+    val id: String
+    val x: Float
+    val y: Float
+    val scale: Float
+    val rotation: Float
+    val alpha: Float
+    val isFlippedHorizontally: Boolean
+}
+
+typealias LabItem = Sticker
+
 data class Sticker(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     val tool: ChemicalTool,
-    val x: Float = 0f,
-    val y: Float = 0f,
-    val scale: Float = 1.0f,
-    val rotation: Float = 0f,
+    override val x: Float = 0f,
+    override val y: Float = 0f,
+    override val scale: Float = 1.0f,
+    override val rotation: Float = 0f,
     val customText: String = "",
     val tintColor: Color? = null,
-    val isFlippedHorizontally: Boolean = false,
-    val alpha: Float = 1f,
+    override val isFlippedHorizontally: Boolean = false,
+    override val alpha: Float = 1f,
     val arrowLength: Float = 140f,
-    val curvature: Float = 50f
-) {
+    val curvature: Float = 50f,
+    val customBitmap: ImageBitmap? = null
+) : CanvasObject {
     val offsetX: Float get() = x
     val offsetY: Float get() = y
     val isArrow: Boolean get() = tool == ChemicalTool.ArrowRight || tool.id == "arrow_right"
     val isCurvedArrow: Boolean get() = tool == ChemicalTool.CurvedArrow || tool.id == "curved_arrow"
     val isAnyArrow: Boolean get() = isArrow || isCurvedArrow
+    val isImportedMolecule: Boolean get() = customBitmap != null || tool == ChemicalTool.ImportedMoleculeTool
 
     // Arrow coordinate helpers: start point (x1, y1) and end point (x2, y2)
     val startX: Float get() = x
@@ -335,7 +351,8 @@ data class Sticker(
         isFlippedHorizontally: Boolean = false,
         alpha: Float = 1f,
         arrowLength: Float = 140f,
-        curvature: Float = 50f
+        curvature: Float = 50f,
+        customBitmap: ImageBitmap? = null
     ) : this(
         id = id,
         tool = tool,
@@ -348,10 +365,34 @@ data class Sticker(
         isFlippedHorizontally = isFlippedHorizontally,
         alpha = alpha,
         arrowLength = arrowLength,
-        curvature = curvature
+        curvature = curvature,
+        customBitmap = customBitmap
     )
 
     companion object {
+        fun fromImportedMolecule(
+            bitmap: ImageBitmap,
+            x: Float,
+            y: Float,
+            id: String = UUID.randomUUID().toString(),
+            scale: Float = 1.0f,
+            rotation: Float = 0f,
+            alpha: Float = 1.0f,
+            isFlippedHorizontally: Boolean = false
+        ): Sticker {
+            return Sticker(
+                id = id,
+                tool = ChemicalTool.ImportedMoleculeTool,
+                x = x,
+                y = y,
+                scale = scale,
+                rotation = rotation,
+                alpha = alpha,
+                isFlippedHorizontally = isFlippedHorizontally,
+                customBitmap = bitmap
+            )
+        }
+
         fun createArrow(
             startX: Float,
             startY: Float,

@@ -28,9 +28,10 @@ class TimerAlarmReceiver : BroadcastReceiver() {
                 if (timer != null && timer.state == TimerState.RUNNING) {
                     dao.updateTimerState(
                         id = timerId,
-                        state = TimerState.FINISHED,
+                        state = TimerState.RINGING,
                         remainingMs = 0L,
-                        targetEndMs = null
+                        targetEndMs = null,
+                        isRinging = true
                     )
                 }
             }

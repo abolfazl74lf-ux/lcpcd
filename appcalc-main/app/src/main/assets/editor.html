@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>JSME Molecular Editor</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #F8F9FA;
+            overflow: hidden;
+        }
+        #jsme_container {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+    <!-- Load JSME via official CDN -->
+    <script type="text/javascript" src="https://jsme-editor.github.io/dist/jsme/jsme.nocache.js"></script>
+    <script type="text/javascript">
+        var jsmeApplet;
+
+        // JSME callback function automatically invoked when JSME engine is ready
+        function jsmeOnLoad() {
+            jsmeApplet = new JSApplet.JSME("jsme_container", "100%", "100%");
+        }
+
+        // Bridge function called from Jetpack Compose Native Button
+        function extractSmiles() {
+            if (jsmeApplet) {
+                var smiles = jsmeApplet.smiles();
+                if (window.Android && window.Android.receiveSmiles) {
+                    window.Android.receiveSmiles(smiles);
+                } else if (typeof Android !== 'undefined' && Android.receiveSmiles) {
+                    Android.receiveSmiles(smiles);
+                }
+            }
+        }
+        
+        // New bridge function as requested
+        function sendSmilesToAndroid() {
+            if (jsmeApplet) {
+                var smiles = jsmeApplet.smiles();
+                if (window.AndroidBridge) {
+                    window.AndroidBridge.saveStructure(smiles);
+                }
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="jsme_container"></div>
+</body>
+</html>

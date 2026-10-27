@@ -102,54 +102,58 @@ object ElementSoundSynth {
         return (baseMidi + PENTATONIC_OFFSETS[scaleIndex] + colOctaveShift).coerceIn(45, 88)
     }
 
-    fun getFrequencyHz(element: Element): Double {
-        val midi = getMidiNote(element)
+    fun getFrequencyHz(element: Element, octaveShift: Int = 0): Double {
+        val midi = (getMidiNote(element) + (octaveShift * 5)).coerceIn(36, 96)
         return 440.0 * 2.0.pow((midi - 69) / 12.0)
     }
 
-    fun getNoteName(element: Element): String {
-        val midi = getMidiNote(element)
+    fun getNoteName(element: Element, octaveShift: Int = 0): String {
+        val midi = (getMidiNote(element) + (octaveShift * 5)).coerceIn(36, 96)
         val note = NOTE_NAMES[midi % 12]
         val octave = (midi / 12) - 1
         return "$note$octave"
     }
 
-    fun getNoteSummary(element: Element): String {
-        val noteName = getNoteName(element)
-        val freq = getFrequencyHz(element)
-        return "${element.symbol} (${element.name}) • $noteName (${String.format("%.1f", freq)} Hz)"
+    fun getNoteSummary(element: Element, octaveShift: Int = 0): String {
+        val noteName = getNoteName(element, octaveShift)
+        val freq = getFrequencyHz(element, octaveShift)
+        val shiftLabel = when {
+            octaveShift > 0 -> " [Branch +$octaveShift]"
+            octaveShift < 0 -> " [Branch $octaveShift]"
+            else -> ""
+        }
+        return "${element.symbol} (${element.name}) • $noteName (${String.format("%.1f", freq)} Hz)$shiftLabel"
     }
 
-    fun playElementNote(element: Element) {
-        playElement(element)
+    fun playElementNote(element: Element, octaveShift: Int = 0) {
+        playElement(element, octaveShift)
     }
 
-    fun playElement(element: Element) {
+    fun playElement(element: Element, octaveShift: Int = 0) {
         synthScope.launch {
             try {
-                val fundamentalHz = getFrequencyHz(element)
-                val durationMs = 460
+                val fundamentalHz = getFrequencyHz(element, octaveShift)
+                val durationMs = 320
                 val numSamples = (SAMPLE_RATE * durationMs) / 1000
                 val pcmBuffer = ShortArray(numSamples)
 
-                val attackSamples = (SAMPLE_RATE * 0.012).toInt().coerceAtLeast(1) // 12ms smooth attack
-                val releaseStartSample = (numSamples * 0.72).toInt()
+                val attackSamples = (SAMPLE_RATE * 0.010).toInt().coerceAtLeast(1)
+                val releaseStartSample = (numSamples * 0.70).toInt()
 
                 // Category-based harmonic overtone weights
                 val (h1, h2, chordRatio, chordWeight, decayRate) = when (element.category) {
-                    "Noble Gas" -> HarmonicProfile(0.55, 0.20, 1.4983, 0.25, 3.8) // Shimmering fifth chord
-                    "Alkali Metal" -> HarmonicProfile(0.60, 0.25, 1.2599, 0.15, 5.5) // Warm major third pluck
+                    "Noble Gas" -> HarmonicProfile(0.55, 0.20, 1.4983, 0.25, 3.8)
+                    "Alkali Metal" -> HarmonicProfile(0.60, 0.25, 1.2599, 0.15, 5.5)
                     "Alkaline Earth Metal" -> HarmonicProfile(0.60, 0.22, 1.4983, 0.18, 5.0)
-                    "Transition Metal" -> HarmonicProfile(0.55, 0.28, 2.0, 0.17, 4.5) // Bell-like octave resonance
-                    "Lanthanide", "Actinide" -> HarmonicProfile(0.50, 0.25, 1.4983, 0.25, 3.5) // Rich sustained pad chime
-                    "Halogen", "Nonmetal" -> HarmonicProfile(0.65, 0.20, 1.2599, 0.15, 5.2) // Crisp crystalline tone
+                    "Transition Metal" -> HarmonicProfile(0.55, 0.28, 2.0, 0.17, 4.5)
+                    "Lanthanide", "Actinide" -> HarmonicProfile(0.50, 0.25, 1.4983, 0.25, 3.5)
+                    "Halogen", "Nonmetal" -> HarmonicProfile(0.65, 0.20, 1.2599, 0.15, 5.2)
                     else -> HarmonicProfile(0.60, 0.25, 1.4983, 0.15, 4.8)
                 }
 
                 for (i in 0 until numSamples) {
                     val t = i.toDouble() / SAMPLE_RATE
 
-                    // Smooth ADSR envelope to prevent clicking and create a natural musical pluck/chime
                     val attackEnv = if (i < attackSamples) {
                         0.5 * (1.0 - kotlin.math.cos(PI * i / attackSamples))
                     } else {
@@ -164,7 +168,6 @@ object ElementSoundSynth {
                     val expDecay = exp(-t * decayRate)
                     val envelope = attackEnv * expDecay * releaseEnv
 
-                    // Subtle vibrato for Noble Gases and f-block elements
                     val vibrato = if (element.category == "Noble Gas" || element.category == "Lanthanide" || element.category == "Actinide") {
                         1.0 + 0.003 * sin(2.0 * PI * 5.5 * t)
                     } else {
@@ -183,34 +186,167 @@ object ElementSoundSynth {
                     pcmBuffer[i] = sampleValue
                 }
 
-                val audioTrack = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SAMPLE_RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(pcmBuffer.size * 2)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-
-                audioTrack.write(pcmBuffer, 0, pcmBuffer.size)
-                audioTrack.play()
-                delay(durationMs.toLong() + 60L)
-                runCatching {
-                    audioTrack.stop()
-                    audioTrack.release()
-                }
+                playPcmBuffer(pcmBuffer, durationMs)
             } catch (_: Exception) {
                 // Ignore audio hardware exceptions on headless/muted environments
             }
+        }
+    }
+
+    /**
+     * Plays a percussive harmonic chord for double ('=') or triple ('#') covalent bonds.
+     */
+    fun playBondSound(bondToken: String, octaveShift: Int = 0) {
+        synthScope.launch {
+            try {
+                val durationMs = 190
+                val numSamples = (SAMPLE_RATE * durationMs) / 1000
+                val pcmBuffer = ShortArray(numSamples)
+                val baseHz = 330.0 * 2.0.pow((octaveShift.coerceIn(-2, 4) * 3) / 12.0)
+                val isTriple = bondToken == "#"
+
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = exp(-t * 14.0)
+                    // Percussive transient + harmonic dyad (double bond) or triad (triple bond)
+                    val punch = sin(2.0 * PI * (baseHz * 0.5) * t) * exp(-t * 35.0) * 0.35
+                    val root = sin(2.0 * PI * baseHz * t) * 0.40
+                    val fifth = sin(2.0 * PI * (baseHz * 1.4983) * t) * 0.30
+                    val octaveOrThird = if (isTriple) {
+                        sin(2.0 * PI * (baseHz * 1.2599) * t) * 0.25 +
+                            sin(2.0 * PI * (baseHz * 2.0) * t) * 0.20
+                    } else {
+                        0.0
+                    }
+                    val wave = (punch + root + fifth + octaveOrThird) * env
+                    pcmBuffer[i] = (wave * Short.MAX_VALUE * 0.70)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                playPcmBuffer(pcmBuffer, durationMs)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Plays a deep, resonant bass note / kick drum effect for SMILES ring closures (1-9).
+     */
+    fun playRingClosureSound(ringNumber: Int = 1) {
+        synthScope.launch {
+            try {
+                val durationMs = 220
+                val numSamples = (SAMPLE_RATE * durationMs) / 1000
+                val pcmBuffer = ShortArray(numSamples)
+                val targetBassHz = 55.0 + (ringNumber.coerceIn(1, 9) - 1) * 5.0
+
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    // Pitch-drop kick envelope from 160Hz down to targetBassHz
+                    val instFreq = targetBassHz + 105.0 * exp(-t * 28.0)
+                    val subEnv = exp(-t * 9.5)
+                    val fundamental = sin(2.0 * PI * instFreq * t) * 0.75
+                    val warmSecondHarmonic = sin(2.0 * PI * (targetBassHz * 2.0) * t) * exp(-t * 14.0) * 0.25
+                    val wave = (fundamental + warmSecondHarmonic) * subEnv
+                    pcmBuffer[i] = (wave * Short.MAX_VALUE * 0.80)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                playPcmBuffer(pcmBuffer, durationMs)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Plays a short, sparkly high-pitch chime for ions and charge brackets ('+', '-', '[', ']').
+     */
+    fun playIonChime(token: String) {
+        synthScope.launch {
+            try {
+                val durationMs = 170
+                val numSamples = (SAMPLE_RATE * durationMs) / 1000
+                val pcmBuffer = ShortArray(numSamples)
+                val baseChimeHz = when (token) {
+                    "+" -> 2093.0 // C7 sparkly positive chime
+                    "-" -> 1760.0 // A6 crystalline negative chime
+                    "[" -> 1567.98 // G6 bracket open chime
+                    else -> 2349.32 // D7 bracket close chime
+                }
+
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = exp(-t * 18.0)
+                    val shimmer = 0.50 * sin(2.0 * PI * baseChimeHz * t) +
+                        0.30 * sin(2.0 * PI * (baseChimeHz * 1.5) * t) +
+                        0.20 * sin(2.0 * PI * (baseChimeHz * 2.0) * t)
+                    pcmBuffer[i] = (shimmer * env * Short.MAX_VALUE * 0.60)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                playPcmBuffer(pcmBuffer, durationMs)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Plays a subtle pitch-shift transition cue when entering '(' or exiting ')' a branch.
+     */
+    fun playBranchShiftSound(isOpening: Boolean, octaveShift: Int) {
+        synthScope.launch {
+            try {
+                val durationMs = 140
+                val numSamples = (SAMPLE_RATE * durationMs) / 1000
+                val pcmBuffer = ShortArray(numSamples)
+                val startHz = (440.0 * 2.0.pow((octaveShift.coerceIn(-2, 4) * 3) / 12.0)).coerceIn(220.0, 1760.0)
+                val endHz = if (isOpening) startHz * 1.25 else startHz * 0.8
+
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val progress = i.toDouble() / numSamples
+                    val freq = startHz + (endHz - startHz) * progress
+                    val env = exp(-t * 20.0)
+                    val wave = sin(2.0 * PI * freq * t) * env
+                    pcmBuffer[i] = (wave * Short.MAX_VALUE * 0.45)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                playPcmBuffer(pcmBuffer, durationMs)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun playPcmBuffer(pcmBuffer: ShortArray, durationMs: Int) {
+        val audioTrack = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(pcmBuffer.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+
+        audioTrack.write(pcmBuffer, 0, pcmBuffer.size)
+        audioTrack.play()
+        delay(durationMs.toLong() + 40L)
+        runCatching {
+            audioTrack.stop()
+            audioTrack.release()
         }
     }
 
@@ -245,55 +381,80 @@ private val GROUP_IUPAC_LABELS = mapOf(
 )
 
 private val FAMOUS_MOLECULE_PRESETS = listOf(
-    "H2O" to "H2O",
-    "NaCl" to "NaCl",
-    "C6H12O6" to "C6H12O6",
-    "H2SO4" to "H2SO4",
-    "CaCO3" to "CaCO3",
-    "C8H10N4O2" to "C8H10N4O2 (Caffeine)"
+    "O" to "Water",
+    "[Na+][Cl-]" to "Salt",
+    "C(C1C(C(C(O1)O)O)O)O" to "Glucose",
+    "CN1C=NC2=C1C(=O)N(C(=O)N2C)C" to "Caffeine",
+    "CC(=O)OC1=CC=CC=C1C(=O)O" to "Aspirin"
+)
+
+private val TWO_LETTER_ELEMENTS = setOf(
+    "He", "Li", "Be", "Ne", "Na", "Mg", "Al", "Si", "Cl", "Ar",
+    "Ca", "Sc", "Ti", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
+    "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Zr", "Nb",
+    "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb",
+    "Te", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm",
+    "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf",
+    "Ta", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi",
+    "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "Np", "Pu",
+    "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf",
+    "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl",
+    "Mc", "Lv", "Ts", "Og"
 )
 
 /**
- * Appends an element symbol to a chemical formula string, automatically incrementing
- * the trailing stoichiometric subscript if the same element is tapped consecutively
- * (e.g., "H" + "H" -> "H2", "H2" + "H" -> "H3", "H2" + "O" -> "H2O").
+ * Appends an element symbol to the active SMILES sequence string.
  */
 fun appendElementToFormula(currentFormula: String, symbol: String): String {
-    val trimmed = currentFormula.trim()
-    val regex = Regex("^(.*?)(${Regex.escape(symbol)})(\\d*)$")
-    val match = regex.matchEntire(trimmed)
-    return if (match != null) {
-        val prefix = match.groupValues[1]
-        val countStr = match.groupValues[3]
-        val nextCount = if (countStr.isEmpty()) 2 else (countStr.toIntOrNull() ?: 1) + 1
-        "$prefix$symbol$nextCount"
-    } else {
-        "$trimmed$symbol"
-    }
+    return "${currentFormula.trim()}$symbol"
 }
 
 /**
- * Parses a chemical formula (e.g. "H2O", "C6H12O6", "C8H10N4O2") into an ordered
- * list of Elements to be played sequentially by the synthesizer.
+ * Parses a SMILES string character-by-character into an ordered list of structural
+ * and atomic tokens (handling 2-letter elements like Na, Cl, branches '(' and ')',
+ * double/triple bonds '=' and '#', ring closures '1'-'9', and ionic tokens '+', '-', '[', ']').
  */
-fun parseFormulaToElementSequence(formula: String, elements: List<Element>): List<Element> {
-    if (formula.isBlank()) return emptyList()
-    val elementBySymbol = elements.associateBy { it.symbol }
-    val tokenRegex = Regex("([A-Z][a-z]?)(\\d*)")
-    val sequence = mutableListOf<Element>()
+fun parseFormulaToSequence(smiles: String): List<String> {
+    if (smiles.isBlank()) return emptyList()
+    val tokens = mutableListOf<String>()
+    var i = 0
+    val input = smiles.trim()
 
-    tokenRegex.findAll(formula).forEach { matchResult ->
-        val symbol = matchResult.groupValues[1]
-        val countStr = matchResult.groupValues[2]
-        val count = if (countStr.isEmpty()) 1 else (countStr.toIntOrNull() ?: 1).coerceIn(1, 20)
-        val element = elementBySymbol[symbol]
-        if (element != null) {
-            repeat(count) {
-                sequence.add(element)
+    while (i < input.length) {
+        val ch = input[i]
+        when {
+            ch.isUpperCase() -> {
+                if (i + 1 < input.length && input[i + 1].isLowerCase()) {
+                    val candidate = "${ch}${input[i + 1]}"
+                    if (candidate in TWO_LETTER_ELEMENTS) {
+                        tokens.add(candidate)
+                        i += 2
+                        continue
+                    }
+                }
+                tokens.add(ch.toString())
+                i++
+            }
+            ch.isLowerCase() -> {
+                // Support lowercase aromatic SMILES atoms (e.g. c, n, o, s, p, b)
+                tokens.add(ch.uppercaseChar().toString())
+                i++
+            }
+            ch == '(' || ch == ')' || ch == '=' || ch == '#' ||
+                ch == '+' || ch == '-' || ch == '[' || ch == ']' -> {
+                tokens.add(ch.toString())
+                i++
+            }
+            ch in '1'..'9' -> {
+                tokens.add(ch.toString())
+                i++
+            }
+            else -> {
+                i++
             }
         }
     }
-    return sequence
+    return tokens
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -311,32 +472,75 @@ fun PeriodicTableScreen(
     var tablePan by remember { mutableStateOf(Offset.Zero) }
 
     var isMusicModeActive by remember { mutableStateOf(false) }
-    var formulaInput by remember { mutableStateOf("H2O") }
+    var formulaInput by remember { mutableStateOf("O") }
     var isPlayingSequence by remember { mutableStateOf(false) }
     var activePlayingElementAtomicNumber by remember { mutableStateOf<Int?>(null) }
     var lastPlayedNoteInfo by remember { mutableStateOf<String?>(null) }
 
-    // Sequencer coroutine driven by `isPlayingSequence`
+    // SMILES Sequencer coroutine driven by `isPlayingSequence`
     LaunchedEffect(isPlayingSequence, isMusicModeActive) {
         if (isPlayingSequence && isMusicModeActive) {
-            val sequence = parseFormulaToElementSequence(formulaInput, elements)
+            val sequence = parseFormulaToSequence(formulaInput)
+            val elementBySymbol = elements.associateBy { it.symbol }
+
             if (sequence.isEmpty()) {
-                lastPlayedNoteInfo = "No valid element symbols found in \"$formulaInput\""
+                lastPlayedNoteInfo = "No valid SMILES tokens found in \"$formulaInput\""
                 isPlayingSequence = false
                 activePlayingElementAtomicNumber = null
                 return@LaunchedEffect
             }
 
-            for ((index, element) in sequence.withIndex()) {
+            var octaveShift = 0
+
+            for ((index, token) in sequence.withIndex()) {
                 if (!isPlayingSequence || !isMusicModeActive) break
-                activePlayingElementAtomicNumber = element.atomicNumber
-                lastPlayedNoteInfo =
-                    "Step ${index + 1}/${sequence.size}: ${ElementSoundSynth.getNoteSummary(element)}"
-                ElementSoundSynth.playElementNote(element)
-                delay(280L)
-                // Brief visual gap so consecutive identical atoms (e.g., H2, C6) visibly pulse
-                activePlayingElementAtomicNumber = null
-                delay(55L)
+
+                val stepPrefix = "Step ${index + 1}/${sequence.size}: "
+                when (token) {
+                    "(" -> {
+                        octaveShift++
+                        activePlayingElementAtomicNumber = null
+                        lastPlayedNoteInfo = "${stepPrefix}Branch Open '(' → Pitch Shift +$octaveShift"
+                        ElementSoundSynth.playBranchShiftSound(isOpening = true, octaveShift = octaveShift)
+                    }
+                    ")" -> {
+                        octaveShift--
+                        activePlayingElementAtomicNumber = null
+                        lastPlayedNoteInfo = "${stepPrefix}Branch Close ')' → Pitch Shift $octaveShift"
+                        ElementSoundSynth.playBranchShiftSound(isOpening = false, octaveShift = octaveShift)
+                    }
+                    "=", "#" -> {
+                        activePlayingElementAtomicNumber = null
+                        val bondLabel = if (token == "=") "Double Bond '='" else "Triple Bond '#'"
+                        lastPlayedNoteInfo = "$stepPrefix$bondLabel (Harmonic Chord)"
+                        ElementSoundSynth.playBondSound(token, octaveShift)
+                    }
+                    in "1".."9" -> {
+                        activePlayingElementAtomicNumber = null
+                        val ringNum = token.toIntOrNull() ?: 1
+                        lastPlayedNoteInfo = "${stepPrefix}Ring Closure '$token' (Resonant Bass Kick)"
+                        ElementSoundSynth.playRingClosureSound(ringNum)
+                    }
+                    "+", "-", "[", "]" -> {
+                        activePlayingElementAtomicNumber = null
+                        lastPlayedNoteInfo = "${stepPrefix}Ion / Charge '$token' (Sparkly High Chime)"
+                        ElementSoundSynth.playIonChime(token)
+                    }
+                    else -> {
+                        val element = elementBySymbol[token]
+                        if (element != null) {
+                            activePlayingElementAtomicNumber = element.atomicNumber
+                            lastPlayedNoteInfo =
+                                "$stepPrefix${ElementSoundSynth.getNoteSummary(element, octaveShift)}"
+                            ElementSoundSynth.playElementNote(element, octaveShift)
+                        } else {
+                            activePlayingElementAtomicNumber = null
+                        }
+                    }
+                }
+
+                // Steady rhythmic delay (200ms per token) for a structural music sequencer feel
+                delay(200L)
             }
 
             isPlayingSequence = false
@@ -450,7 +654,7 @@ fun PeriodicTableScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // 1. Two-Way Chemical Formula Sequencer & Player Bar
+            // 1. Two-Way SMILES Chemical Structure Sequencer & Player Bar
             AnimatedVisibility(
                 visible = isMusicModeActive,
                 enter = fadeIn() + expandVertically(),
@@ -477,7 +681,7 @@ fun PeriodicTableScreen(
                         isPlayingSequence = false
                         activePlayingElementAtomicNumber = null
                         formulaInput = ""
-                        lastPlayedNoteInfo = "Formula cleared — tap elements or type a molecule"
+                        lastPlayedNoteInfo = "SMILES cleared — type SMILES, paste from MolSketch, or tap elements"
                     },
                     onSelectPreset = { presetFormula ->
                         isPlayingSequence = false
@@ -514,7 +718,7 @@ fun PeriodicTableScreen(
                     activePlayingElementAtomicNumber = if (isMusicModeActive) activePlayingElementAtomicNumber else null,
                     onElementClick = { element ->
                         if (isMusicModeActive) {
-                            // Direction 1: Tapping elements builds the formula live & plays tone
+                            // Direction 1: Tapping elements appends to SMILES live & plays tone
                             if (isPlayingSequence) {
                                 isPlayingSequence = false
                             }
@@ -588,7 +792,7 @@ fun FormulaSequencerBar(
                     )
                     Text(
                         text = lastPlayedNoteInfo
-                            ?: "Chemical Formula Sequencer — Tap elements or press Play",
+                            ?: "SMILES Structural Sequencer — Type SMILES, select a preset, or press Play",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -612,7 +816,7 @@ fun FormulaSequencerBar(
                         .testTag("formula_sequencer_input"),
                     placeholder = {
                         Text(
-                            text = "Type formula (e.g. H2O, C6H12O6) or tap elements...",
+                            text = "Type SMILES (e.g. C=CC, O) or paste from MolSketch...",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -631,7 +835,7 @@ fun FormulaSequencerBar(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear Formula"
+                                    contentDescription = "Clear SMILES"
                                 )
                             }
                         }
@@ -660,7 +864,7 @@ fun FormulaSequencerBar(
                 ) {
                     Icon(
                         imageVector = if (isPlayingSequence) Icons.Default.Stop else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlayingSequence) "Stop Sequence" else "Play Formula Sequence"
+                        contentDescription = if (isPlayingSequence) "Stop Sequence" else "Play SMILES Sequence"
                     )
                 }
 
@@ -674,12 +878,12 @@ fun FormulaSequencerBar(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Backspace,
-                        contentDescription = "Reset Formula"
+                        contentDescription = "Reset SMILES"
                     )
                 }
             }
 
-            // Quick-Preset Chips for Famous Molecules
+            // Quick-Preset Chips for Famous SMILES Molecules
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -687,10 +891,10 @@ fun FormulaSequencerBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FAMOUS_MOLECULE_PRESETS.forEach { (formula, label) ->
-                    val isSelected = formulaInput.trim() == formula
+                FAMOUS_MOLECULE_PRESETS.forEach { (smiles, label) ->
+                    val isSelected = formulaInput.trim() == smiles
                     AssistChip(
-                        onClick = { onSelectPreset(formula) },
+                        onClick = { onSelectPreset(smiles) },
                         label = {
                             Text(
                                 text = label,
@@ -717,7 +921,7 @@ fun FormulaSequencerBar(
                                 MaterialTheme.colorScheme.onSurface
                             }
                         ),
-                        modifier = Modifier.testTag("preset_chip_$formula")
+                        modifier = Modifier.testTag("preset_chip_$label")
                     )
                 }
             }

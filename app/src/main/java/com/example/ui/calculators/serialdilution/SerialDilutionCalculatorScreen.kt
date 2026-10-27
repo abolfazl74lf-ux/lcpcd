@@ -1,5 +1,6 @@
 package com.example.ui.calculators.serialdilution
 
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Info
 import com.example.ui.components.*
 import androidx.compose.material3.ModalBottomSheet
@@ -8,11 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.dashboard.LocalDashboardViewModel
-import com.example.ui.theme.OutlineColor
 import androidx.compose.ui.graphics.Color
 
 import androidx.compose.foundation.layout.*
@@ -28,9 +25,12 @@ import com.example.ui.components.ShareAction
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,12 +41,12 @@ fun SerialDilutionCalculatorScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
 
-    
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("serial_dilution")
-    
-        var showTheorySheet by remember { mutableStateOf(false) }
+    var showTheorySheet by remember { mutableStateOf(false) }
+    val startingConcentrationUnits = remember {
+        listOf("M", "mM", "µM", "nM", "% (w/v)", "% (w/w)", "% (v/v)", "ppm", "ppb", "ppt")
+    }
+    var outputConcentrationUnit by remember { mutableStateOf("M") }
+    val outputConcentrationUnits = remember { listOf("M", "mM", "µM", "nM") }
 
     if (showTheorySheet) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -58,25 +58,67 @@ fun SerialDilutionCalculatorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Advanced Serial Dilution") },
+                title = {
+                    Text(
+                        text = "Serial Dilution Calculator",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    val shareText = result?.let { res -> "Serial Dilution Result\n\nDilution Factor: ${res.df}\nTransfer Volume: ${res.transferVol}\nDiluent Volume: ${res.diluentVol}\nTotal Volume: ${res.totalVol}\n\nSteps:\n" + res.steps.joinToString("\n") { step -> "Step ${step.stepNumber}: ${step.concentration}" } } ?: "No calculation result"
+                    IconButton(
+                        onClick = {
+                            viewModel.resetFields()
+                            outputConcentrationUnit = "M"
+                        },
+                        modifier = Modifier.testTag("action_clear")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Reset Fields")
+                    }
+                    val shareText = result?.let { res ->
+                        val numberOfDilutions = res.steps.size
+                        val formattedDiluentVolume = res.diluentVol
+                        val formattedTransferVolume = res.transferVol
+                        val displayUnit = if (res.isMolarUnit) outputConcentrationUnit else res.startUnitLabel
+                        "Serial Dilution Result\n\n" +
+                            "Dilution Factor: ${res.df}x\n" +
+                            "Transfer Volume: $formattedTransferVolume\n" +
+                            "Diluent Volume: $formattedDiluentVolume\n" +
+                            "Total Volume: ${res.totalVol}\n\n" +
+                            "Laboratory Protocol:\n" +
+                            "1. Label $numberOfDilutions tubes (Tube 1 to Tube $numberOfDilutions).\n" +
+                            "2. Pipette exactly $formattedDiluentVolume of diluent (solvent) into all tubes.\n" +
+                            "3. Transfer $formattedTransferVolume of the ${state.startConc} ${res.startUnitLabel} starting stock solution into Tube 1 and mix thoroughly.\n" +
+                            "4. Transfer $formattedTransferVolume from Tube 1 into Tube 2 and mix thoroughly.\n" +
+                            "5. Repeat this transfer step serially for each subsequent tube up to Tube $numberOfDilutions.\n" +
+                            "6. Discard $formattedTransferVolume from the final tube to ensure all tubes have an equal final volume of $formattedDiluentVolume.\n\n" +
+                            "Step-by-Step Concentrations ($displayUnit):\n" +
+                            res.steps.joinToString("\n") { step ->
+                                val scaledConc = if (res.isMolarUnit) {
+                                    convertFromMolar(step.concentrationMolar, outputConcentrationUnit)
+                                } else {
+                                    step.rawConcentration
+                                }
+                                val scaledErr = if (res.isMolarUnit) {
+                                    convertFromMolar(step.errorBoundMolar, outputConcentrationUnit)
+                                } else {
+                                    step.rawErrorBound
+                                }
+                                "Tube ${step.stepNumber}: ${formatReadableConcentration(scaledConc)} $displayUnit (± ${formatReadableConcentration(scaledErr)} $displayUnit)"
+                            }
+                    } ?: "No calculation result"
                     ShareAction(text = shareText)
                     IconButton(onClick = { showTheorySheet = true }) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.Info, contentDescription = "Theory")
-                    }
-
-                    IconButton(onClick = { dashboardViewModel.toggleFavorite("serial_dilution") }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
+                        Icon(Icons.Outlined.Info, contentDescription = "Theory")
                     }
                 }
             )
@@ -138,7 +180,12 @@ fun SerialDilutionCalculatorScreen(
                         onValueChange = { v -> viewModel.updateState { it.copy(startConc = v) } },
                         selectedUnit = state.startConcUnit,
                         units = ConcUnitAdvanced.values(),
-                        onUnitSelected = { u -> viewModel.updateState { it.copy(startConcUnit = u) } },
+                        onUnitSelected = { u ->
+                            viewModel.updateState { it.copy(startConcUnit = u) }
+                            if (u.isMolar && u.label in outputConcentrationUnits) {
+                                outputConcentrationUnit = u.label
+                            }
+                        },
                         unitLabel = { it.label }
                     )
                 }
@@ -207,49 +254,175 @@ fun SerialDilutionCalculatorScreen(
                                 .padding(24.dp)
                                 .fillMaxWidth()
                         ) {
-                            if (result != null) {
+                            val currentResult = result
+                            if (currentResult != null) {
+                                val numberOfDilutions = currentResult.steps.size
+                                val formattedDiluentVolume = currentResult.diluentVol
+                                val formattedTransferVolume = currentResult.transferVol
+                                val isMolarInput = currentResult.isMolarUnit
+                                val activeDisplayUnit = if (isMolarInput) {
+                                    outputConcentrationUnit
+                                } else {
+                                    currentResult.startUnitLabel
+                                }
+
                                 Text(
-                                    "Protocol Parameters",
+                                    text = "Protocol Parameters",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Text("Calculated DF: ${result!!.df}x", color = Color.White)
-                                Text("Transfer Volume: ${result!!.transferVol}", color = Color.White)
-                                Text("Diluent Volume: ${result!!.diluentVol}", color = Color.White)
-                                Text("Total Vol per Tube: ${result!!.totalVol}", color = Color.White)
-                                
+                                Text("Calculated DF: ${currentResult.df}x", color = Color.White)
+                                Text("Transfer Volume: $formattedTransferVolume", color = Color.White)
+                                Text("Diluent Volume: $formattedDiluentVolume", color = Color.White)
+                                Text("Total Vol per Tube: ${currentResult.totalVol}", color = Color.White)
+
                                 Spacer(modifier = Modifier.height(16.dp))
-                                HorizontalDivider(color = Color.White.copy(alpha = 0.3f))
+
+                                // Highlighted Step-by-Step Laboratory Protocol Block
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.Black.copy(alpha = 0.20f),
+                                    contentColor = Color.White
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "Laboratory Protocol",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+
+                                        val protocolSteps = listOf(
+                                            "Label ${numberOfDilutions} tubes (Tube 1 to Tube ${numberOfDilutions}).",
+                                            "Pipette exactly ${formattedDiluentVolume} of diluent (solvent) into all tubes.",
+                                            "Transfer ${formattedTransferVolume} of the ${state.startConc} ${currentResult.startUnitLabel} starting stock solution into Tube 1 and mix thoroughly.",
+                                            "Transfer ${formattedTransferVolume} from Tube 1 into Tube 2 and mix thoroughly.",
+                                            "Repeat this transfer step serially for each subsequent tube up to Tube ${numberOfDilutions}.",
+                                            "Discard ${formattedTransferVolume} from the final tube to ensure all tubes have an equal final volume of ${formattedDiluentVolume}."
+                                        )
+
+                                        protocolSteps.forEachIndexed { index, stepText ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    text = "${index + 1}. ",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                                Text(
+                                                    text = stepText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color.White.copy(alpha = 0.95f),
+                                                    lineHeight = 20.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Spacer(modifier = Modifier.height(16.dp))
-                                
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.25f))
+                                Spacer(modifier = Modifier.height(16.dp))
+
                                 Text(
-                                    "Step-by-Step Concentrations",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    text = "Step-by-Step Concentrations",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.85f)
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                
-                                result!!.steps.forEachIndexed { index, step ->
+
+                                // Smart Output Concentration Unit Selector:
+                                // Active only when a Molar base unit ("M", "mM", "µM", "nM") is selected.
+                                if (isMolarInput) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        outputConcentrationUnits.forEach { unit ->
+                                            val isSelected = outputConcentrationUnit == unit
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { outputConcentrationUnit = unit },
+                                                label = {
+                                                    Text(
+                                                        text = unit,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    containerColor = Color.Black.copy(alpha = 0.15f),
+                                                    labelColor = Color.White.copy(alpha = 0.85f),
+                                                    selectedContainerColor = Color.White,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                                ),
+                                                border = FilterChipDefaults.filterChipBorder(
+                                                    enabled = true,
+                                                    selected = isSelected,
+                                                    borderColor = Color.White.copy(alpha = 0.3f),
+                                                    selectedBorderColor = Color.White
+                                                ),
+                                                modifier = Modifier.testTag("output_unit_chip_$unit")
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+
+                                currentResult.steps.forEachIndexed { index, step ->
+                                    val displayConcentration = if (isMolarInput) {
+                                        convertFromMolar(step.concentrationMolar, activeDisplayUnit)
+                                    } else {
+                                        step.rawConcentration
+                                    }
+                                    val displayErrorBound = if (isMolarInput) {
+                                        convertFromMolar(step.errorBoundMolar, activeDisplayUnit)
+                                    } else {
+                                        step.rawErrorBound
+                                    }
+                                    val formattedConcentration = "${formatReadableConcentration(displayConcentration)} $activeDisplayUnit"
+                                    val formattedErrorBound = "± ${formatReadableConcentration(displayErrorBound)} $activeDisplayUnit"
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Tube ${step.stepNumber}", fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(
+                                            text = "Tube ${step.stepNumber}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White.copy(alpha = 0.9f)
+                                        )
                                         Column(horizontalAlignment = Alignment.End) {
-                                            Text(step.concentration, color = Color.White)
                                             Text(
-                                                step.errorBound,
+                                                text = formattedConcentration,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color.White.copy(alpha = 0.95f)
+                                            )
+                                            Text(
+                                                text = formattedErrorBound,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White.copy(alpha = 0.7f)
+                                                color = Color.White.copy(alpha = 0.65f)
                                             )
                                         }
                                     }
-                                    if (index < result!!.steps.size - 1) {
+                                    if (index < currentResult.steps.size - 1) {
                                         HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
                                     }
                                 }
@@ -288,6 +461,7 @@ private fun <T : Enum<T>> SerialInputRow(
             onValueChange = onValueChange,
             label = { Text(label) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f)
         )
@@ -303,10 +477,13 @@ private fun <T : Enum<T>> SerialInputRow(
                 value = unitLabel(selectedUnit),
                 onValueChange = {},
                 readOnly = true,
+                singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                modifier = Modifier.menuAnchor()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
             )
             ExposedDropdownMenu(
                 expanded = expanded,
@@ -318,7 +495,8 @@ private fun <T : Enum<T>> SerialInputRow(
                         onClick = {
                             onUnitSelected(unit)
                             expanded = false
-                        }
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                     )
                 }
             }

@@ -70,6 +70,8 @@ open class Mat(
         FloatArray(0)
     }
 
+    internal var normScale: Float = 1f
+
     fun rows(): Int = _rows
     fun cols(): Int = _cols
     fun width(): Int = _cols
@@ -133,13 +135,27 @@ open class Mat(
 
         dst.create(r, c, rtype)
         val total = r * c
+        val effectiveAlpha = if (
+            srcType == CvType.CV_32F &&
+            (rtype == CvType.CV_8U || rtype == CvType.CV_8UC1) &&
+            alpha == 1.0 &&
+            beta == 0.0 &&
+            srcFloats.isNotEmpty()
+        ) {
+            var maxF = 0f
+            for (v in srcFloats) if (v > maxF) maxF = v
+            if (maxF in 0.001f..1.001f) 255.0 else alpha
+        } else {
+            alpha
+        }
+
         for (i in 0 until total) {
             val v: Double = when (srcType) {
                 CvType.CV_32F -> srcFloats[i].toDouble()
                 CvType.CV_32S -> srcInts[i].toDouble()
                 else -> (srcBytes[i].toInt() and 0xFF).toDouble()
             }
-            val scaled = v * alpha + beta
+            val scaled = v * effectiveAlpha + beta
             when (rtype) {
                 CvType.CV_32F -> dst.floatData[i] = scaled.toFloat()
                 CvType.CV_32S -> dst.intData[i] = scaled.toInt()
@@ -306,6 +322,57 @@ class MatOfPoint : Mat {
     fun toList(): List<Point> = pointsList
 }
 
+class MatOfPoint2f : Mat {
+    private var pointsList: List<Point> = emptyList()
+
+    constructor() : super(0, 1, CvType.CV_32F)
+
+    constructor(vararg pts: Point) : super(pts.size, 1, CvType.CV_32F) {
+        pointsList = pts.toList()
+    }
+
+    fun fromArray(vararg pts: Point) {
+        pointsList = pts.toList()
+    }
+
+    fun fromList(pts: List<Point>) {
+        pointsList = pts.toList()
+    }
+
+    fun toArray(): Array<Point> = pointsList.toTypedArray()
+
+    fun toList(): List<Point> = pointsList
+}
+
+class MatOfInt : Mat {
+    private var intList: IntArray = IntArray(0)
+
+    constructor() : super(0, 1, CvType.CV_32S)
+
+    constructor(vararg vals: Int) : super(vals.size, 1, CvType.CV_32S) {
+        intList = vals.copyOf()
+    }
+
+    fun fromArray(vararg vals: Int) {
+        intList = vals.copyOf()
+    }
+
+    fun fromList(vals: List<Int>) {
+        intList = vals.toIntArray()
+    }
+
+    fun toArray(): IntArray = intList.copyOf()
+
+    fun toList(): List<Int> = intList.toList()
+}
+
+data class Rect(
+    @JvmField var x: Int = 0,
+    @JvmField var y: Int = 0,
+    @JvmField var width: Int = 0,
+    @JvmField var height: Int = 0
+)
+
 object Core {
     class MinMaxLocResult(
         @JvmField var minVal: Double = 0.0,
@@ -392,7 +459,9 @@ object Core {
         val high = max(alpha, beta)
         val scale = (high - low) / range
         val shift = low - mm.minVal * scale
+        val preservedRange = range.toFloat()
         src.convertTo(dst, src.type(), scale, shift)
+        dst.normScale = preservedRange
     }
 
     const val NORM_MINMAX = 32

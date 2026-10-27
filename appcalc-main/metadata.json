@@ -1,0 +1,6 @@
+{
+  "name": "Lab Materials",
+  "description": "Lab chemical inventory and calculator with offline Room storage and PubChem CAS auto-fill",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

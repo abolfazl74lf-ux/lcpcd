@@ -21,6 +21,7 @@ data class AiKeyVaultUiState(
     val isTesting: Boolean = false,
     val validationResult: AiKeyValidationResult? = null,
     val savedConfirmation: Boolean = false,
+    val proxySavedConfirmation: Boolean = false,
     val isKeyConfiguredMap: Map<AiProviderId, Boolean> = emptyMap()
 )
 
@@ -32,6 +33,11 @@ class AiKeyVaultViewModel(application: Application) : AndroidViewModel(applicati
     val uiState: StateFlow<AiKeyVaultUiState> = _uiState.asStateFlow()
 
     init {
+        val initialActive = vault.activeProvider.value
+        _uiState.value = _uiState.value.copy(
+            activeProvider = initialActive,
+            selectedTabProvider = initialActive
+        )
         loadState()
     }
 
@@ -75,16 +81,32 @@ class AiKeyVaultViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun onModelSelected(model: String) {
-        _uiState.value = _uiState.value.copy(selectedModel = model)
-        vault.saveSelectedModel(_uiState.value.selectedTabProvider, model)
+        val tab = _uiState.value.selectedTabProvider
+        val sanitized = AiProvidersRegistry.sanitizeModel(tab, model)
+        _uiState.value = _uiState.value.copy(
+            selectedModel = sanitized,
+            validationResult = null
+        )
+        vault.saveSelectedModel(tab, sanitized)
     }
 
     fun onProxyUrlChanged(url: String) {
-        _uiState.value = _uiState.value.copy(customProxyUrl = url)
+        _uiState.value = _uiState.value.copy(
+            customProxyUrl = url,
+            validationResult = null
+        )
     }
 
     fun saveProxyUrl() {
         vault.saveCustomBaseUrl(_uiState.value.customProxyUrl)
+        _uiState.value = _uiState.value.copy(
+            customProxyUrl = vault.getCustomBaseUrl() ?: "",
+            proxySavedConfirmation = true
+        )
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(1800)
+            _uiState.value = _uiState.value.copy(proxySavedConfirmation = false)
+        }
     }
 
     fun setAsActiveEngine(providerId: AiProviderId) {
@@ -94,17 +116,30 @@ class AiKeyVaultViewModel(application: Application) : AndroidViewModel(applicati
 
     fun saveKey() {
         val tab = _uiState.value.selectedTabProvider
-        val key = _uiState.value.currentKeyInput
+        val key = _uiState.value.currentKeyInput.trim()
         vault.saveApiKey(tab, key)
-        val model = _uiState.value.selectedModel.ifBlank {
-            AiProvidersRegistry.get(tab).defaultModel
-        }
+
+        val model = AiProvidersRegistry.sanitizeModel(
+            tab,
+            _uiState.value.selectedModel.ifBlank { AiProvidersRegistry.get(tab).defaultModel }
+        )
         vault.saveSelectedModel(tab, model)
+
+        // Also persist custom proxy URL if modified
+        vault.saveCustomBaseUrl(_uiState.value.customProxyUrl)
+
+        // Automatically set this provider as active if user just saved a valid non-empty key for it
+        if (key.isNotBlank()) {
+            vault.setActiveProvider(tab)
+        }
 
         val updatedMap = _uiState.value.isKeyConfiguredMap.toMutableMap()
         updatedMap[tab] = key.isNotBlank()
 
         _uiState.value = _uiState.value.copy(
+            activeProvider = vault.activeProvider.value,
+            currentKeyInput = key,
+            selectedModel = model,
             savedConfirmation = true,
             isKeyConfiguredMap = updatedMap
         )
@@ -129,13 +164,36 @@ class AiKeyVaultViewModel(application: Application) : AndroidViewModel(applicati
 
     fun testConnection() {
         val tab = _uiState.value.selectedTabProvider
-        val key = _uiState.value.currentKeyInput
-        val proxy = _uiState.value.customProxyUrl
+        val key = _uiState.value.currentKeyInput.trim()
+        val model = AiProvidersRegistry.sanitizeModel(
+            tab,
+            _uiState.value.selectedModel.ifBlank { AiProvidersRegistry.get(tab).defaultModel }
+        )
+        val proxy = _uiState.value.customProxyUrl.trim().takeIf { it.isNotBlank() }
 
-        _uiState.value = _uiState.value.copy(isTesting = true, validationResult = null)
+        // Persist the selected model and key immediately so testing and subsequent tool calls are in sync
+        if (key.isNotBlank()) {
+            vault.saveApiKey(tab, key)
+        }
+        vault.saveSelectedModel(tab, model)
+
+        val updatedMap = _uiState.value.isKeyConfiguredMap.toMutableMap()
+        updatedMap[tab] = key.isNotBlank()
+
+        _uiState.value = _uiState.value.copy(
+            selectedModel = model,
+            isTesting = true,
+            validationResult = null,
+            isKeyConfiguredMap = updatedMap
+        )
 
         viewModelScope.launch {
-            val result = vault.validateApiKey(tab, key, proxy)
+            val result = vault.testConnection(
+                provider = tab,
+                key = key,
+                model = model,
+                customBaseUrl = proxy
+            )
             _uiState.value = _uiState.value.copy(
                 isTesting = false,
                 validationResult = result

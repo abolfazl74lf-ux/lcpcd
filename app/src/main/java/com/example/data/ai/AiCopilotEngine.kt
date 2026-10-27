@@ -9,6 +9,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 data class AiCopilotMessage(
@@ -32,7 +34,8 @@ class AiCopilotEngine(private val context: Context) {
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .build()
 
     private val systemPrompt = """
@@ -66,12 +69,31 @@ class AiCopilotEngine(private val context: Context) {
 
         try {
             val responseText = when (activeProvider) {
-                AiProviderId.GEMINI -> callGemini(apiKey, model, userPrompt, effectiveSystemPrompt)
+                AiProviderId.GEMINI -> callGemini(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = userPrompt,
+                    customBaseUrl = customBaseUrl,
+                    instruction = effectiveSystemPrompt
+                )
                 AiProviderId.OPENAI,
                 AiProviderId.GROK,
                 AiProviderId.OPENROUTER,
-                AiProviderId.GROQ -> callOpenAiCompatible(activeProvider, apiKey, model, userPrompt, customBaseUrl, effectiveSystemPrompt)
-                AiProviderId.ANTHROPIC -> callAnthropic(apiKey, model, userPrompt, customBaseUrl, effectiveSystemPrompt)
+                AiProviderId.GROQ -> callOpenAiCompatible(
+                    provider = activeProvider,
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = userPrompt,
+                    customBaseUrl = customBaseUrl,
+                    instruction = effectiveSystemPrompt
+                )
+                AiProviderId.ANTHROPIC -> callAnthropic(
+                    apiKey = apiKey,
+                    model = model,
+                    prompt = userPrompt,
+                    customBaseUrl = customBaseUrl,
+                    instruction = effectiveSystemPrompt
+                )
             }
 
             val (toolRoute, toolTitle) = detectRelevantTool(userPrompt, responseText)
@@ -81,6 +103,18 @@ class AiCopilotEngine(private val context: Context) {
                 text = responseText,
                 suggestedToolRoute = toolRoute,
                 toolTitle = toolTitle
+            )
+        } catch (e: SocketTimeoutException) {
+            AiCopilotMessage(
+                sender = MessageSender.COPILOT,
+                text = "❌ Error contacting ${AiProvidersRegistry.get(activeProvider).name}:\nNetwork Timeout: The server did not respond in time.",
+                isError = true
+            )
+        } catch (e: InterruptedIOException) {
+            AiCopilotMessage(
+                sender = MessageSender.COPILOT,
+                text = "❌ Error contacting ${AiProvidersRegistry.get(activeProvider).name}:\nNetwork Timeout: Request was interrupted.",
+                isError = true
             )
         } catch (e: Exception) {
             AiCopilotMessage(
@@ -104,17 +138,13 @@ class AiCopilotEngine(private val context: Context) {
     }
 
     private fun getGeminiCandidateModels(model: String): List<String> {
-        val resolved = when (model) {
-            "gemini-2.5-flash", "gemini-3.8-flash" -> "gemini-3.5-flash"
-            "gemini-flash" -> "gemini-flash-latest"
-            else -> if (model.isBlank()) "gemini-3.5-flash" else model
-        }
-        return when (resolved) {
-            "gemini-3.5-flash" -> listOf("gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite-preview")
-            "gemini-flash-latest" -> listOf("gemini-flash-latest", "gemini-3.1-flash-lite-preview", "gemini-3.5-flash")
-            "gemini-3.1-flash-lite-preview" -> listOf("gemini-3.1-flash-lite-preview", "gemini-flash-latest")
-            "gemini-3.1-pro-preview" -> listOf("gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.1-flash-lite-preview")
-            else -> listOf(resolved, "gemini-flash-latest", "gemini-3.1-flash-lite-preview")
+        val primary = AiProvidersRegistry.sanitizeModel(AiProviderId.GEMINI, model)
+        return when (primary) {
+            "gemini-2.5-flash" -> listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+            "gemini-2.5-pro" -> listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash")
+            "gemini-2.5-flash-lite" -> listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
+            "gemini-2.0-flash" -> listOf("gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash")
+            else -> listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
         }
     }
 
@@ -135,37 +165,44 @@ class AiCopilotEngine(private val context: Context) {
                 lower.contains("busy")
     }
 
-    private fun callGemini(apiKey: String, model: String, prompt: String, instruction: String): String {
+    private fun callGemini(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        customBaseUrl: String?,
+        instruction: String
+    ): String {
         val candidates = getGeminiCandidateModels(model)
         var lastException: Exception? = null
 
         for (candidateIndex in candidates.indices) {
             val candidateModel = candidates[candidateIndex]
-            val isFallback = candidateIndex > 0
-            if (isFallback) {
-                // Short exponential backoff when cascading models due to high demand
+            if (candidateIndex > 0) {
                 try {
-                    Thread.sleep(450L * candidateIndex)
+                    Thread.sleep(400L * candidateIndex)
                 } catch (_: InterruptedException) {}
             }
 
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent?key=$apiKey"
+            val url = AiKeyVaultRepository.buildGeminiGenerateContentUrl(
+                model = candidateModel,
+                apiKey = apiKey,
+                customBaseUrl = customBaseUrl
+            )
+
+            val combinedText = if (instruction.isNotBlank()) {
+                "$instruction\n\nUser query:\n$prompt"
+            } else {
+                prompt
+            }
+
             val json = JSONObject().apply {
-                put("systemInstruction", JSONObject().apply {
-                    put("parts", JSONArray().apply {
-                        put(JSONObject().put("text", instruction))
+                put("contents", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("parts", JSONArray().apply {
+                            put(JSONObject().put("text", combinedText))
+                        })
                     })
                 })
-                val contents = JSONArray().apply {
-                    val turn = JSONObject().apply {
-                        put("role", "user")
-                        put("parts", JSONArray().apply {
-                            put(JSONObject().put("text", prompt))
-                        })
-                    }
-                    put(turn)
-                }
-                put("contents", contents)
                 put("generationConfig", JSONObject().apply {
                     put("temperature", 0.2)
                     put("maxOutputTokens", 1200)
@@ -174,21 +211,28 @@ class AiCopilotEngine(private val context: Context) {
 
             val mediaType = "application/json; charset=utf-8".toMediaType()
             val requestBody = json.toString().toRequestBody(mediaType)
-            val request = Request.Builder().url(url).post(requestBody).build()
+            val request = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", apiKey.trim())
+                .header("Content-Type", "application/json")
+                .post(requestBody)
+                .build()
 
             try {
                 httpClient.newCall(request).execute().use { response ->
                     val body = response.body?.string() ?: ""
                     if (!response.isSuccessful) {
-                        val errObj = try { JSONObject(body).optJSONObject("error") } catch (_: Exception) { null }
-                        val msg = errObj?.optString("message") ?: "HTTP ${response.code}"
-                        val isOverload = isHighDemandOrQuotaError(response.code, "$msg $body")
+                        val formattedMsg = AiKeyVaultRepository.formatHttpError(
+                            code = response.code,
+                            statusMessage = response.message,
+                            responseBody = body
+                        )
+                        val isOverload = isHighDemandOrQuotaError(response.code, "$formattedMsg $body")
                         if (isOverload && candidateIndex < candidates.lastIndex) {
-                            // High demand on candidate model — cascade to next available model
-                            lastException = RuntimeException(msg)
+                            lastException = RuntimeException(formattedMsg)
                             return@use
                         }
-                        throw RuntimeException(msg)
+                        throw RuntimeException(formattedMsg)
                     }
 
                     val root = JSONObject(body)
@@ -217,11 +261,10 @@ class AiCopilotEngine(private val context: Context) {
         val finalErrMsg = lastException?.localizedMessage ?: "Unknown network failure"
         if (isHighDemandOrQuotaError(0, finalErrMsg)) {
             throw RuntimeException(
-                "⚠️ Google Gemini is currently experiencing high server demand across free tier capacity (15 requests/minute).\n\n" +
+                "$finalErrMsg\n\n" +
                 "Tips to resolve:\n" +
                 "• Wait 10–20 seconds and resend your prompt.\n" +
-                "• In Settings / AI Vault, select 'Gemini 3.1 Flash Lite' for highest availability.\n" +
-                "• Original error: $finalErrMsg"
+                "• In AI Providers & Key Vault, select 'gemini-2.5-flash-lite' for highest availability."
             )
         }
         throw lastException ?: RuntimeException("Failed to generate content from Gemini.")
@@ -235,16 +278,11 @@ class AiCopilotEngine(private val context: Context) {
         customBaseUrl: String?,
         instruction: String
     ): String {
-        val endpoint = when {
-            !customBaseUrl.isNullOrBlank() -> "$customBaseUrl/chat/completions"
-            provider == AiProviderId.GROK -> "https://api.x.ai/v1/chat/completions"
-            provider == AiProviderId.OPENROUTER -> "https://openrouter.ai/api/v1/chat/completions"
-            provider == AiProviderId.GROQ -> "https://api.groq.com/openai/v1/chat/completions"
-            else -> "https://api.openai.com/v1/chat/completions"
-        }
+        val endpoint = AiKeyVaultRepository.buildOpenAiChatCompletionsUrl(provider, customBaseUrl)
+        val resolvedModel = AiProvidersRegistry.sanitizeModel(provider, model)
 
         val json = JSONObject().apply {
-            put("model", model)
+            put("model", resolvedModel)
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
@@ -265,7 +303,7 @@ class AiCopilotEngine(private val context: Context) {
 
         val reqBuilder = Request.Builder()
             .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
+            .header("Authorization", "Bearer ${apiKey.trim()}")
             .header("Content-Type", "application/json")
             .post(requestBody)
 
@@ -277,9 +315,9 @@ class AiCopilotEngine(private val context: Context) {
         httpClient.newCall(reqBuilder.build()).execute().use { response ->
             val body = response.body?.string() ?: ""
             if (!response.isSuccessful) {
-                val errObj = try { JSONObject(body).optJSONObject("error") } catch (_: Exception) { null }
-                val msg = errObj?.optString("message") ?: "HTTP ${response.code}"
-                throw RuntimeException(msg)
+                throw RuntimeException(
+                    AiKeyVaultRepository.formatHttpError(response.code, response.message, body)
+                )
             }
 
             val root = JSONObject(body)
@@ -300,10 +338,11 @@ class AiCopilotEngine(private val context: Context) {
         customBaseUrl: String?,
         instruction: String
     ): String {
-        val endpoint = if (!customBaseUrl.isNullOrBlank()) "$customBaseUrl/v1/messages" else "https://api.anthropic.com/v1/messages"
+        val endpoint = AiKeyVaultRepository.buildAnthropicMessagesUrl(customBaseUrl)
+        val resolvedModel = AiProvidersRegistry.sanitizeModel(AiProviderId.ANTHROPIC, model)
 
         val json = JSONObject().apply {
-            put("model", model)
+            put("model", resolvedModel)
             put("system", instruction)
             put("max_tokens", 1200)
             val messages = JSONArray().apply {
@@ -320,7 +359,7 @@ class AiCopilotEngine(private val context: Context) {
 
         val request = Request.Builder()
             .url(endpoint)
-            .header("x-api-key", apiKey)
+            .header("x-api-key", apiKey.trim())
             .header("anthropic-version", "2023-06-01")
             .header("Content-Type", "application/json")
             .post(requestBody)
@@ -329,9 +368,9 @@ class AiCopilotEngine(private val context: Context) {
         httpClient.newCall(request).execute().use { response ->
             val body = response.body?.string() ?: ""
             if (!response.isSuccessful) {
-                val errObj = try { JSONObject(body).optJSONObject("error") } catch (_: Exception) { null }
-                val msg = errObj?.optString("message") ?: "HTTP ${response.code}"
-                throw RuntimeException(msg)
+                throw RuntimeException(
+                    AiKeyVaultRepository.formatHttpError(response.code, response.message, body)
+                )
             }
 
             val root = JSONObject(body)

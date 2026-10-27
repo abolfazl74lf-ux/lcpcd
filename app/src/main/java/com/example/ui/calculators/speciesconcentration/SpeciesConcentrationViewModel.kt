@@ -1,9 +1,13 @@
 package com.example.ui.calculators.speciesconcentration
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 enum class PrecursorMode(val label: String, val actionLabel: String) {
@@ -70,9 +74,20 @@ data class FormattedQuantity(
     val secondaryDisplay: String
 )
 
+val DEFAULT_RECENT_PRECURSORS = listOf(
+    "CuSO4",
+    "(NH4)2SO4",
+    "FeCl3",
+    "KMnO4",
+    "CaCl2.2H2O"
+)
+
+private const val MAX_RECENT_PRECURSORS = 5
+
 data class SpeciesConcentrationState(
     val precursorMode: PrecursorMode = PrecursorMode.Solid,
     val formulaInput: String = "CuSO4",
+    val recentPrecursors: List<String> = DEFAULT_RECENT_PRECURSORS,
     val parsedElements: List<String> = emptyList(),
     val elementCounts: Map<String, Int> = emptyMap(),
     val totalMolarMass: Double = 0.0,
@@ -113,9 +128,58 @@ class SpeciesConcentrationViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(SpeciesConcentrationState())
     val uiState: StateFlow<SpeciesConcentrationState> = _uiState.asStateFlow()
 
+    private var recentPrecursorDebounceJob: Job? = null
+
     init {
         // Initialize with default formula "CuSO4"
         updateFormula("CuSO4")
+    }
+
+    /**
+     * Adds a valid chemical formula to the front of [SpeciesConcentrationState.recentPrecursors],
+     * deduplicating and capping at [MAX_RECENT_PRECURSORS] (5 items).
+     */
+    fun addRecentPrecursor(formula: String) {
+        val clean = formula.trim()
+        if (clean.isEmpty()) return
+        val counts = try {
+            ChemicalFormulaParser.parseFormula(clean)
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        if (counts.isEmpty() || !ChemicalFormulaParser.isValidFormula(counts)) return
+
+        val updatedList = buildList {
+            add(clean)
+            _uiState.value.recentPrecursors.forEach { existing ->
+                if (!existing.equals(clean, ignoreCase = true)) {
+                    add(existing)
+                }
+            }
+        }.take(MAX_RECENT_PRECURSORS)
+
+        _uiState.value = _uiState.value.copy(recentPrecursors = updatedList)
+    }
+
+    /**
+     * Called when a user taps a chip in the "Recent Precursors:" row.
+     * Auto-fills the formula field and moves the selected formula to the front of recent history.
+     */
+    fun selectRecentPrecursor(formula: String) {
+        recentPrecursorDebounceJob?.cancel()
+        updateFormula(formula)
+        addRecentPrecursor(formula)
+    }
+
+    /**
+     * Immediately commits the current valid formula to the recent precursors list (e.g., on keyboard Done/Next).
+     */
+    fun commitCurrentPrecursorToRecent() {
+        recentPrecursorDebounceJob?.cancel()
+        val current = _uiState.value
+        if (current.isFormulaValid && current.formulaInput.isNotBlank()) {
+            addRecentPrecursor(current.formulaInput)
+        }
     }
 
     fun setPrecursorMode(mode: PrecursorMode) {
@@ -139,6 +203,7 @@ class SpeciesConcentrationViewModel : ViewModel() {
     }
 
     fun updateFormula(newFormula: String) {
+        recentPrecursorDebounceJob?.cancel()
         val trimmed = newFormula.trim()
         if (trimmed.isEmpty()) {
             _uiState.value = _uiState.value.copy(
@@ -243,6 +308,12 @@ class SpeciesConcentrationViewModel : ViewModel() {
             )
 
             _uiState.value = calculateRequiredQuantities(updated)
+
+            // Auto-save valid formula to Recent Precursors after brief typing pause
+            recentPrecursorDebounceJob = viewModelScope.launch {
+                delay(700L)
+                addRecentPrecursor(trimmed)
+            }
         } catch (e: Exception) {
             _uiState.value = _uiState.value.copy(
                 formulaInput = newFormula,

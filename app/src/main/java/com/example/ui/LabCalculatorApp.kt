@@ -34,6 +34,8 @@ import com.example.ui.calculators.molarmassgas.MolarMassGasCalculatorScreen
 import com.example.ui.calculators.molarmassgas.MolarMassGasViewModel
 import com.example.ui.calculators.saltdissolution.SaltDissolutionScreen
 import com.example.ui.calculators.saltdissolution.SaltDissolutionViewModel
+import com.example.ui.calculators.phadjuster.TargetPhAdjusterScreen
+import com.example.ui.calculators.phadjuster.TargetPhAdjusterViewModel
 import com.example.ui.calculators.solubility.SolubilityPredictorScreen
 import com.example.ui.calculators.raman.RamanAnalyzerScreen
 import com.example.ui.calculators.raman.RamanAnalyzerViewModel
@@ -513,6 +515,85 @@ fun LabCalculatorApp() {
         }
 
         composable(
+            route = "target_ph_adjuster?isBuffered={isBuffered}&bufferName={bufferName}&pKa={pKa}&initialPh={initialPh}&bufferMolarity={bufferMolarity}&initialVolumeMl={initialVolumeMl}&importMode={importMode}",
+            arguments = listOf(
+                navArgument("isBuffered") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+                navArgument("bufferName") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("pKa") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("initialPh") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("bufferMolarity") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("initialVolumeMl") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("importMode") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }
+            )
+        ) { backStackEntry ->
+            val isBuffered = backStackEntry.arguments?.getBoolean("isBuffered") ?: false
+            val rawName = backStackEntry.arguments?.getString("bufferName")
+            val bufferName = rawName?.let {
+                try {
+                    java.net.URLDecoder.decode(it, "UTF-8")
+                } catch (e: Exception) {
+                    it
+                }
+            }
+            val pKa = backStackEntry.arguments?.getString("pKa")?.toDoubleOrNull()
+            val initialPh = backStackEntry.arguments?.getString("initialPh")?.toDoubleOrNull()
+            val bufferMolarity = backStackEntry.arguments?.getString("bufferMolarity")?.toDoubleOrNull()
+            val initialVolumeMl = backStackEntry.arguments?.getString("initialVolumeMl")?.toDoubleOrNull()
+
+            val viewModel: TargetPhAdjusterViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+            androidx.compose.runtime.LaunchedEffect(isBuffered, bufferName, pKa, initialPh, bufferMolarity, initialVolumeMl) {
+                if (isBuffered) {
+                    viewModel.setFromNavigation(
+                        isBuffered = true,
+                        bufferName = bufferName,
+                        pKa = pKa,
+                        initialPh = initialPh,
+                        bufferMolarity = bufferMolarity,
+                        initialVolumeMl = initialVolumeMl
+                    )
+                }
+            }
+
+            TargetPhAdjusterScreen(
+                viewModel = viewModel,
+                onBack = { navController.navigateUp() }
+            )
+        }
+        composable("target_ph_adjuster") {
+            val viewModel: TargetPhAdjusterViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+            TargetPhAdjusterScreen(
+                viewModel = viewModel,
+                onBack = { navController.navigateUp() }
+            )
+        }
+
+        composable(
             route = "molarity?importMode={importMode}",
             arguments = listOf(
                 navArgument("importMode") {
@@ -973,7 +1054,15 @@ fun LabCalculatorApp() {
             BufferCalculatorScreen(
                 bufferId = bufferId,
                 viewModel = viewModel,
-                onBack = { navController.navigateUp() }
+                onBack = { navController.navigateUp() },
+                onNavigateToPhAdjuster = { isBuffered, bufferName, pKa, initialPh, bufferMolarity, initialVolumeMl ->
+                    val encodedName = try {
+                        java.net.URLEncoder.encode(bufferName, "UTF-8")
+                    } catch (e: Exception) {
+                        bufferName
+                    }
+                    navController.navigate("target_ph_adjuster?isBuffered=$isBuffered&bufferName=$encodedName&pKa=$pKa&initialPh=$initialPh&bufferMolarity=$bufferMolarity&initialVolumeMl=$initialVolumeMl")
+                }
             )
         }
         

@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Reaction Plus Sign -->
+    <path
+        android:strokeColor="#0F172A"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M48,22 L48,74 M22,48 L74,48" />
+</vector>

@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Smart Lab Tape Calculator - LabCalc Pro</title>
+    <link rel="stylesheet" href="lab_calculator.css">
+    <!-- Client-side PDF Generation & AutoTable Plugins -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+    <div class="app-shell" id="appShell">
+        <!-- ===================================================================
+             1. Top Bar: Title & Action Controls
+             =================================================================== -->
+        <header class="top-bar">
+            <div class="top-bar-brand">
+                <button id="btnBackToDashboard" class="action-btn back-btn" title="بازگشت به داشبورد (Back to Dashboard)" aria-label="Back to Dashboard" style="display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #FFFFFF; cursor: pointer; margin-inline-end: 8px;">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="19" y1="12" x2="5" y2="12"></line>
+                        <polyline points="12 19 5 12 12 5"></polyline>
+                    </svg>
+                </button>
+                <div class="brand-icon-badge" title="LabCalc Pro - ماشین‌حساب نواری آزمایشگاهی">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"></path>
+                        <line x1="8" y1="8" x2="16" y2="8"></line>
+                        <line x1="8" y1="12" x2="16" y2="12"></line>
+                        <line x1="8" y1="16" x2="12" y2="16"></line>
+                    </svg>
+                </div>
+            </div>
+
+            <div class="session-title-wrapper">
+                <input 
+                    type="text" 
+                    id="sessionTitleInput" 
+                    class="session-title-input" 
+                    placeholder="عنوان آزمایش / یادداشت محاسباتی..." 
+                    value="تهیه محلول و استوکیومتری آزمایشگاهی"
+                    aria-label="عنوان آزمایش"
+                />
+            </div>
+
+            <div class="top-bar-actions">
+                <button id="btnNewSession" class="action-btn" title="جلسه جدید (New Session)" aria-label="New Session">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12 5v14M5 12h14"></path>
+                    </svg>
+                </button>
+                <button id="btnHistory" class="action-btn" title="تاریخچه جلسات (Sessions History)" aria-label="History">
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <polyline points="12 7 12 12 15 15"></polyline>
+                    </svg>
+                </button>
+                <button id="btnExport" class="action-btn" title="خروجی PDF / Markdown (Export)" aria-label="Export">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                </button>
+                <button id="btnClearAll" class="action-btn danger" title="پاکسازی همه (Clear All)" aria-label="Clear All">
+                    <svg viewBox="0 0 24 24">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- ===================================================================
+             2. Central Scrollable Tape Container
+             =================================================================== -->
+        <main class="tape-container" id="calcTapeContainer" role="region" aria-label="نوار محاسبات آزمایشگاهی">
+            <!-- Dynamic calculation step cards will be rendered here -->
+        </main>
+
+        <!-- ===================================================================
+             3. Bottom Docked Panel: Active Input & Collapsible Scientific Keypad
+             =================================================================== -->
+        <footer class="bottom-dock" id="bottomDock">
+            <!-- Current Active Target & Live Preview Bar -->
+            <div class="active-input-bar">
+                <div class="active-target-badge" id="activeTargetBadge" title="متغیر فعلی هدف">
+                    <span>R1</span>
+                </div>
+
+                <div class="active-formula-container" id="activeFormulaContainer">
+                    <div class="active-formula-input" id="activeFormulaDisplay" dir="ltr"></div>
+                    <span class="blinking-cursor" id="activeBlinkingCursor"></span>
+                </div>
+
+                <div class="live-preview-badge" id="livePreviewBadge" dir="ltr" title="پیش‌نمایش زنده محاسبه">
+                    <span id="livePreviewVal">—</span>
+                </div>
+
+                <button class="toggle-keypad-btn" id="btnToggleKeypad" title="تغییر وضعیت صفحه‌کلید" aria-label="Toggle Keypad">
+                    <svg viewBox="0 0 24 24">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Collapsible Scientific Lab Keypad -->
+            <div class="keypad-wrapper" id="scientificKeypad">
+                <!-- Row 1: Actions, Units, Constants, Clear, Backspace -->
+                <div class="keypad-row">
+                    <button class="key-btn key-fn" data-action="edit-title" title="ویرایش عنوان مرحله">
+                        <span>عنوان</span>
+                        <span class="key-subtext">Title</span>
+                    </button>
+                    <button class="key-btn key-fn" data-action="pick-unit" title="انتخاب واحد آزمایشگاهی">
+                        <span>واحد</span>
+                        <span class="key-subtext">Unit</span>
+                    </button>
+                    <button class="key-btn key-fn" data-action="pick-const" title="ثابت‌های علمی">
+                        <span>ثابت‌ها</span>
+                        <span class="key-subtext">Const</span>
+                    </button>
+                    <button class="key-btn key-clear" data-action="clear-input" title="پاک کردن ورودی فعلی">
+                        <span>C</span>
+                        <span class="key-subtext">Clear</span>
+                    </button>
+                    <button class="key-btn key-op" data-action="backspace" title="حذف کاراکتر قبلی">
+                        <span>⌫</span>
+                    </button>
+                </div>
+
+                <!-- Row 2: Parentheses, Power, Sqrt, Division -->
+                <div class="keypad-row">
+                    <button class="key-btn key-op" data-insert="(">(</button>
+                    <button class="key-btn key-op" data-insert=")">)</button>
+                    <button class="key-btn key-op" data-insert="^" title="توان (Power)">^</button>
+                    <button class="key-btn key-op" data-insert="sqrt(" title="ریشه دوم (Square Root)">√</button>
+                    <button class="key-btn key-op" data-insert="/" title="تقسیم (Divide)">÷</button>
+                </div>
+
+                <!-- Row 3: 7, 8, 9, Multiply, Log/Ln -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="7">7</button>
+                    <button class="key-btn" data-insert="8">8</button>
+                    <button class="key-btn" data-insert="9">9</button>
+                    <button class="key-btn key-op" data-insert="*" title="ضرب (Multiply)">×</button>
+                    <button class="key-btn key-fn" data-action="toggle-log" title="لگاریتم پایه ۱۰ یا طبیعی">
+                        <span id="logKeyLabel">log</span>
+                        <span class="key-subtext">ln/log</span>
+                    </button>
+                </div>
+
+                <!-- Row 4: 4, 5, 6, Subtract, Exp / Scientific Notation -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="4">4</button>
+                    <button class="key-btn" data-insert="5">5</button>
+                    <button class="key-btn" data-insert="6">6</button>
+                    <button class="key-btn key-op" data-insert="-" title="تفریق (Subtract)">−</button>
+                    <button class="key-btn key-fn" data-insert="e" title="نماد علمی (Scientific Notation ×10^x)">
+                        <span>EE</span>
+                        <span class="key-subtext">Exp</span>
+                    </button>
+                </div>
+
+                <!-- Row 5: 1, 2, 3, Add, Previous Result Reference -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="1">1</button>
+                    <button class="key-btn" data-insert="2">2</button>
+                    <button class="key-btn" data-insert="3">3</button>
+                    <button class="key-btn key-op" data-insert="+" title="جمع (Add)">+</button>
+                    <button class="key-btn key-fn" data-action="insert-prev" title="ارجاع به نتیجه قبلی (ANS / PREV)">
+                        <span>ANS</span>
+                        <span class="key-subtext" id="prevVarLabel">PREV</span>
+                    </button>
+                </div>
+
+                <!-- Row 6: 0, Decimal point, Sign negate, Equal / Calculate -->
+                <div class="keypad-row">
+                    <button class="key-btn" data-insert="0">0</button>
+                    <button class="key-btn" data-insert=".">.</button>
+                    <button class="key-btn" data-action="negate" title="تغییر علامت (±)">±</button>
+                    <button class="key-btn key-equal" data-action="calculate" title="ثبت و محاسبه مرحله">
+                        <span>= محاسبه</span>
+                    </button>
+                </div>
+            </div>
+        </footer>
+
+        <!-- ===================================================================
+             4. Modals: Unit Selector Modal
+             =================================================================== -->
+        <div class="modal-backdrop" id="unitModal" aria-hidden="true">
+            <div class="modal-dialog" role="dialog" aria-labelledby="unitModalTitle">
+                <div class="modal-header">
+                    <div class="modal-title" id="unitModalTitle">
+                        <span>انتخاب واحد آزمایشگاهی</span>
+                    </div>
+                    <button class="modal-close-btn" data-close-modal="unitModal" aria-label="بستن">✕</button>
+                </div>
+                <div class="modal-body">
+                    <div>
+                        <div class="unit-section-title">غلظت و استوکیومتری (Concentration)</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="M">M (mol/L)</button>
+                            <button class="unit-chip" data-unit="mM">mM</button>
+                            <button class="unit-chip" data-unit="μM">μM</button>
+                            <button class="unit-chip" data-unit="N">N (نرمالیته)</button>
+                            <button class="unit-chip" data-unit="ppm">ppm</button>
+                            <button class="unit-chip" data-unit="ppb">ppb</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">جرم و مقدار ماده (Mass & Amount)</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="g/mol">g/mol</button>
+                            <button class="unit-chip" data-unit="g">g (گرم)</button>
+                            <button class="unit-chip" data-unit="mg">mg</button>
+                            <button class="unit-chip" data-unit="μg">μg</button>
+                            <button class="unit-chip" data-unit="kg">kg</button>
+                            <button class="unit-chip" data-unit="mol">mol</button>
+                            <button class="unit-chip" data-unit="mmol">mmol</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">حجم (Volume)</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="mL">mL</button>
+                            <button class="unit-chip" data-unit="L">L (لیتر)</button>
+                            <button class="unit-chip" data-unit="μL">μL</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">دما، فشار و انرژی (Thermo & Pressure)</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="°C">°C</button>
+                            <button class="unit-chip" data-unit="K">K (کلوین)</button>
+                            <button class="unit-chip" data-unit="atm">atm</button>
+                            <button class="unit-chip" data-unit="bar">bar</button>
+                            <button class="unit-chip" data-unit="kPa">kPa</button>
+                            <button class="unit-chip" data-unit="Pa">Pa</button>
+                            <button class="unit-chip" data-unit="J">J</button>
+                            <button class="unit-chip" data-unit="kJ">kJ</button>
+                            <button class="unit-chip" data-unit="kJ/mol">kJ/mol</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="unit-section-title">بدون واحد یا درصد (Dimensionless)</div>
+                        <div class="unit-chips-grid">
+                            <button class="unit-chip" data-unit="none">none (بدون واحد)</button>
+                            <button class="unit-chip" data-unit="%">% (درصد)</button>
+                            <button class="unit-chip" data-unit="pH">pH</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================================================================
+             5. Modals: Scientific Constants Picker Modal
+             =================================================================== -->
+        <div class="modal-backdrop" id="constModal" aria-hidden="true">
+            <div class="modal-dialog" role="dialog" aria-labelledby="constModalTitle">
+                <div class="modal-header">
+                    <div class="modal-title" id="constModalTitle">
+                        <span>ثابت‌های استاندارد آزمایشگاهی</span>
+                    </div>
+                    <button class="modal-close-btn" data-close-modal="constModal" aria-label="بستن">✕</button>
+                </div>
+                <div class="modal-body">
+                    <div class="constants-grid">
+                        <button class="constant-card-btn" data-insert-const="NA">
+                            <div class="constant-info">
+                                <span class="constant-token">NA</span>
+                                <span class="constant-name">عدد آووگادرو (Avogadro)</span>
+                            </div>
+                            <span class="constant-val">6.022 × 10²³ mol⁻¹</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="R_gas">
+                            <div class="constant-info">
+                                <span class="constant-token">R_gas</span>
+                                <span class="constant-name">ثابت گازها (L·atm)</span>
+                            </div>
+                            <span class="constant-val">0.082057 L·atm/(mol·K)</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="R_si">
+                            <div class="constant-info">
+                                <span class="constant-token">R_si</span>
+                                <span class="constant-name">ثابت جهانی گازها (SI)</span>
+                            </div>
+                            <span class="constant-val">8.31446 J/(mol·K)</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="F_const">
+                            <div class="constant-info">
+                                <span class="constant-token">F_const</span>
+                                <span class="constant-name">ثابت فارادی (Faraday)</span>
+                            </div>
+                            <span class="constant-val">96485.33 C/mol</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="h_const">
+                            <div class="constant-info">
+                                <span class="constant-token">h_const</span>
+                                <span class="constant-name">ثابت پلانک (Planck)</span>
+                            </div>
+                            <span class="constant-val">6.626 × 10⁻³⁴ J·s</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="c_light">
+                            <div class="constant-info">
+                                <span class="constant-token">c_light</span>
+                                <span class="constant-name">سرعت نور در خلاء</span>
+                            </div>
+                            <span class="constant-val">2.998 × 10⁸ m/s</span>
+                        </button>
+
+                        <button class="constant-card-btn" data-insert-const="pi">
+                            <div class="constant-info">
+                                <span class="constant-token">pi (π)</span>
+                                <span class="constant-name">عدد پی</span>
+                            </div>
+                            <span class="constant-val">3.14159265...</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================================================================
+             6. Modals: Export Modal (Markdown / Text Tape)
+             =================================================================== -->
+        <div class="modal-backdrop" id="exportModal" aria-hidden="true">
+            <div class="modal-dialog" role="dialog" aria-labelledby="exportModalTitle">
+                <div class="modal-header">
+                    <div class="modal-title" id="exportModalTitle">
+                        <span>خروجی نوار محاسبات (Export Tape)</span>
+                    </div>
+                    <button class="modal-close-btn" data-close-modal="exportModal" aria-label="بستن">✕</button>
+                </div>
+                <div class="modal-body">
+                    <textarea id="exportTextarea" style="width: 100%; height: 180px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: var(--text-primary); font-family: var(--font-mono); padding: 10px; font-size: 12px; resize: none;" readonly></textarea>
+                    <div style="display: flex; gap: 10px;">
+                        <button id="btnCopyExport" class="btn-primary-start" style="flex: 1; justify-content: center;">کپی در حافظه</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Smart Lab Tape Calculator Architecture Modules -->
+    <script type="module" src="lab_calc_engine.js"></script>
+    <script type="module" src="unit_selector.js"></script>
+    <script type="module" src="lab_calc_storage_export.js"></script>
+    <!-- Interactive Application Controller -->
+    <script type="module">
+        import * as LabCalcEngine from './lab_calc_engine.js';
+        import * as UnitSelector from './unit_selector.js';
+        import * as LabCalcStorageExport from './lab_calc_storage_export.js';
+        import { initLabCalculator, LabCalcController } from './lab_calc_controller.js';
+
+        window.LabCalcEngine = LabCalcEngine;
+        window.UnitSelector = UnitSelector;
+        window.LabCalcStorageExport = LabCalcStorageExport;
+        window.LabCalcController = LabCalcController;
+
+        // Initialize when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => initLabCalculator());
+        } else {
+            initLabCalculator();
+        }
+    </script>
+</body>
+</html>

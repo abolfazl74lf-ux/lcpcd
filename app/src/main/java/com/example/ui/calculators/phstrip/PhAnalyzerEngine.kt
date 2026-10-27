@@ -6,10 +6,11 @@ import androidx.annotation.ColorInt
 import kotlin.math.round
 
 /**
- * Pure Kotlin translation of the core business logic from Python's PHAnalyzer.
+ * Core business logic for multi-pad pH strip colorimetric analysis.
  *
- * Implements CIELAB Euclidean color distance and Weighted K-Nearest Neighbors (k=3)
- * to predict continuous pH values from multi-row indicator strip colors.
+ * Implements CIELAB total Euclidean color distance (ΔE) and Strict Adjacent Neighbor
+ * Interpolation (Bounded k=2 Inverse Distance Weighting) to prevent color-space aliasing
+ * across non-adjacent pH levels.
  */
 class PhAnalyzerEngine(
     val numRows: Int = 4
@@ -55,82 +56,115 @@ class PhAnalyzerEngine(
     }
 
     /**
-     * Predicts the pH value for a given list of sample strip row colors.
+     * Predicts the pH value for a given list of sample strip pad colors using
+     * Strict Adjacent Neighbor Interpolation (Bounded k=2 IDW):
      *
-     * Exact translation of Python's PHAnalyzer.predict(bgr_list, k=3):
-     * 1. Converts each row sample color to CIELAB space.
-     * 2. For each calibrated pH reference, calculates the average Euclidean distance (ΔE)
-     *    across corresponding rows: d = sum(color_dist(sample[i], ref[i])) / n
-     * 3. Sorts distances ascending.
-     * 4. If exact match (d < 1e-6), returns that pH directly.
-     * 5. Takes top k references, computes weights W_i = 1.0 / (d_i^2 + 1e-9).
-     * 6. Returns weighted average: predictedPh = sum(W_i * ph_i) / sum(W_i), rounded to 2 decimals.
-     *
-     * @param sampleColors List of measured sample colors (one per row)
-     * @param k Number of nearest neighbors to interpolate (default: 3)
-     * @return PhPredictionResult containing predicted pH and sorted list of distances, or null if uncalibrated.
+     * 1. Calculate Distances:
+     *    - Converts all RGB values to CIELAB color space for perceptual accuracy.
+     *    - Calculates the total Euclidean distance (ΔE) across all 4 pads between the
+     *      Sample and EVERY Calibration Point in the active profile.
+     * 2. Find Absolute Closest Match (Ref1):
+     *    - Sorts the calibration points by ΔE and picks the closest match (Ref1).
+     * 3. Find the Closest ADJACENT Match (Ref2):
+     *    - Examines ONLY the calibration points strictly adjacent to Ref1 in pH order
+     *      (the next lower calibrated pH and the next higher calibrated pH).
+     *    - Compares their ΔE values and selects the one with the smaller ΔE (Ref2).
+     * 4. Bounded Interpolation (IDW):
+     *    - Computes Inverse Distance Weighting strictly between Ref1 and Ref2:
+     *      w1 = 1.0 / dist1, w2 = 1.0 / dist2
+     *      finalPh = (w1 * Ref1.phValue + w2 * Ref2.phValue) / (w1 + w2)
+     *    - If dist1 == 0.0 (perfect match), returns Ref1.phValue directly.
      */
-    fun predict(sampleColors: List<RgbColor>, k: Int = 3): PhPredictionResult? {
+    fun predict(sampleColors: List<RgbColor>, k: Int = 2): PhPredictionResult? {
         if (_references.isEmpty() || sampleColors.isEmpty()) {
             return null
         }
 
+        // 1. Convert sample RGB values to CIELAB and calculate total ΔE across all 4 pads
         val labSamples = sampleColors.map { it.toLab() }
-        val distList = mutableListOf<DistanceResult>()
+        val sortedRefsByPh = _references.sortedBy { it.phValue }
+        val distancesByPhOrder = mutableListOf<DistanceResult>()
 
-        for (ref in _references) {
+        for (ref in sortedRefsByPh) {
             val n = minOf(labSamples.size, ref.rowColorsLab.size)
             if (n == 0) continue
 
-            val d = (0 until n).sumOf { i ->
+            val totalDeltaE = (0 until n).sumOf { i ->
                 PhColorMath.colorDist(labSamples[i], ref.rowColorsLab[i])
-            } / n
+            }
 
-            distList.add(DistanceResult(distance = d, phValue = ref.phValue))
+            distancesByPhOrder.add(DistanceResult(distance = totalDeltaE, phValue = ref.phValue))
         }
 
-        if (distList.isEmpty()) {
+        if (distancesByPhOrder.isEmpty()) {
             return null
         }
 
-        distList.sortBy { it.distance }
+        // 2. Sort calibration points by ΔE and pick the absolute closest match (Ref1)
+        val sortedByDeltaE = distancesByPhOrder.sortedBy { it.distance }
+        val ref1 = sortedByDeltaE.first()
+        val dist1 = ref1.distance
 
-        // Exact match short-circuit (< 1e-6)
-        if (distList[0].distance < 1e-6) {
+        // 3. Find the closest ADJACENT match in pH order (next lower pH and next higher pH)
+        val ref1PhIndex = distancesByPhOrder.indexOfFirst { it.phValue == ref1.phValue }
+        val lowerAdjacent = if (ref1PhIndex > 0) distancesByPhOrder[ref1PhIndex - 1] else null
+        val higherAdjacent = if (ref1PhIndex < distancesByPhOrder.lastIndex) distancesByPhOrder[ref1PhIndex + 1] else null
+
+        val ref2 = listOfNotNull(lowerAdjacent, higherAdjacent).minByOrNull { it.distance }
+
+        // 4. Bounded Interpolation (IDW)
+        if (dist1 == 0.0 || dist1 < 1e-9 || ref2 == null) {
             return PhPredictionResult(
-                predictedPh = distList[0].phValue,
-                distances = distList
+                predictedPh = ref1.phValue,
+                distances = sortedByDeltaE,
+                ref1 = ref1,
+                ref2 = ref2,
+                weight1 = 1.0,
+                weight2 = 0.0
             )
         }
 
-        val effectiveK = minOf(k, distList.size)
-        val topK = distList.take(effectiveK)
+        val dist2 = ref2.distance
+        if (dist2 == 0.0 || dist2 < 1e-9) {
+            return PhPredictionResult(
+                predictedPh = ref2.phValue,
+                distances = sortedByDeltaE,
+                ref1 = ref1,
+                ref2 = ref2,
+                weight1 = 0.0,
+                weight2 = 1.0
+            )
+        }
 
-        // Calculate weights: W = 1.0 / (d^2 + 1e-9)
-        val weights = topK.map { 1.0 / (it.distance * it.distance + 1e-9) }
-        val sumW = weights.sum()
-        val weightedSumPh = weights.zip(topK).sumOf { (w, item) -> w * item.phValue }
+        val w1 = 1.0 / dist1
+        val w2 = 1.0 / dist2
+        val finalPh = (w1 * ref1.phValue + w2 * ref2.phValue) / (w1 + w2)
+        val roundedPh = round(finalPh * 100.0) / 100.0
 
-        val calculatedPh = weightedSumPh / sumW
-        val roundedPh = round(calculatedPh * 100.0) / 100.0
+        val normW1 = w1 / (w1 + w2)
+        val normW2 = w2 / (w1 + w2)
 
         return PhPredictionResult(
             predictedPh = roundedPh,
-            distances = distList
+            distances = sortedByDeltaE,
+            ref1 = ref1,
+            ref2 = ref2,
+            weight1 = normW1,
+            weight2 = normW2
         )
     }
 
     /**
      * Convenience overload for predict using packed ColorInt values.
      */
-    fun predictFromInts(@ColorInt sampleColors: List<Int>, k: Int = 3): PhPredictionResult? {
+    fun predictFromInts(@ColorInt sampleColors: List<Int>, k: Int = 2): PhPredictionResult? {
         return predict(sampleColors.map { RgbColor.fromColorInt(it) }, k)
     }
 
     /**
      * Extracts average RGB colors from the specified ROIs on an Android Bitmap and performs prediction.
      */
-    fun predictFromBitmap(bitmap: Bitmap, rois: List<Rect>, k: Int = 3): PhPredictionResult? {
+    fun predictFromBitmap(bitmap: Bitmap, rois: List<Rect>, k: Int = 2): PhPredictionResult? {
         val sampleColors = rois.mapNotNull { rect ->
             PhColorMath.extractAverageRgb(bitmap, rect)
         }

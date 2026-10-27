@@ -69,10 +69,6 @@ fun NormalityCalculatorScreen(
         NormalityMode.CONCENTRATED_STOCK -> stockResult
     }
 
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("normality")
-
     var showReagentModal by remember { mutableStateOf(false) }
     var isBreakdownExpanded by remember { mutableStateOf(false) }
 
@@ -91,17 +87,10 @@ fun NormalityCalculatorScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            if (importMode) "Normality (Tape Mode)" else "Normality Calculator",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            "Analytical solution prep & Eq. Weight DB",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        if (importMode) "Normality (Tape Mode)" else "Normality Calculator",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -112,7 +101,7 @@ fun NormalityCalculatorScreen(
                     val shareSummary = buildString {
                         appendLine("LabCalc Pro: Normality (${selectedMode.title})")
                         selectedReagent?.let {
-                            appendLine("Reagent: ${it.name} [${it.formula}] (EqW: ${it.equivalentWeight} g/eq, n=${it.nFactor})")
+                            appendLine("Reagent: ${it.name} [${it.formula}] (Mw: ${it.molarMass} g/mol, n=${it.nFactor}, EqW: ${it.equivalentWeight} g/eq)")
                         }
                         if (currentResult.isValid) {
                             appendLine("Result: ${currentResult.primaryValue} ${currentResult.primaryUnit}")
@@ -134,69 +123,104 @@ fun NormalityCalculatorScreen(
                             )
                         }
                     }
-
-                    IconButton(onClick = { dashboardViewModel.toggleFavorite("normality") }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
-                    }
                 }
             )
         }
     ) { padding ->
-        LazyColumn(
+        val modes = NormalityMode.values()
+        val selectedTabIndex = selectedMode.ordinal
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(padding)
         ) {
-            if (importMode) {
-                item {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("tape_import_mode_banner"),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ReceiptLong,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
+            // Standard Material 3 TabRow matching Lux Meter
+            TabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.primary,
+                indicator = { tabPositions ->
+                    if (selectedTabIndex in tabPositions.indices) {
+                        with(TabRowDefaults) {
+                            SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTabIndex]),
+                                color = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Smart Lab Tape Mode",
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                        }
+                    }
+                },
+                divider = {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("normality_tab_row")
+            ) {
+                modes.forEachIndexed { index, mode ->
+                    val isSelected = selectedTabIndex == index
+                    Tab(
+                        selected = isSelected,
+                        onClick = { viewModel.selectMode(mode) },
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = {
+                            Text(
+                                text = mode.title,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.testTag("normality_tab_$index")
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (importMode) {
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("tape_import_mode_banner"),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
-                                Text(
-                                    text = "Configure parameters and click 'Calculate & Return to Tape'.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "Smart Lab Tape Mode",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = "Configure parameters and click 'Calculate & Return to Tape'.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-
-            // Mode Selector Tabs
-            item {
-                SingleChoiceSegmentedControl(
-                    selectedMode = selectedMode,
-                    onModeSelected = { viewModel.selectMode(it) }
-                )
-            }
 
             // Quick Reagent Selector Banner
             item {
@@ -352,6 +376,7 @@ fun NormalityCalculatorScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -367,61 +392,148 @@ fun NormalityCalculatorScreen(
 }
 
 @Composable
-private fun SingleChoiceSegmentedControl(
-    selectedMode: NormalityMode,
-    onModeSelected: (NormalityMode) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            NormalityMode.values().forEach { mode ->
-                val isSelected = selectedMode == mode
-                Surface(
-                    onClick = { onModeSelected(mode) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) NavyPrimary else Color.Transparent,
-                    contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+private fun MassVolumeModeInputs(viewModel: NormalityViewModel) {
+    val context = LocalContext.current
+    val chemicalFormulaInput by viewModel.chemicalFormulaInput.collectAsStateWithLifecycle()
+    val nFactorSuggestionReason by viewModel.nFactorSuggestionReason.collectAsStateWithLifecycle()
+    val massInput by viewModel.massInput.collectAsStateWithLifecycle()
+    val massUnit by viewModel.massUnit.collectAsStateWithLifecycle()
+    val molarMassInput by viewModel.molarMassInput.collectAsStateWithLifecycle()
+    val nFactorInput by viewModel.nFactorInput.collectAsStateWithLifecycle()
+    val volInput by viewModel.volInput.collectAsStateWithLifecycle()
+    val volUnit by viewModel.volUnit.collectAsStateWithLifecycle()
+    val targetNormalityInput by viewModel.targetNormalityInput.collectAsStateWithLifecycle()
+    val selectedReagent by viewModel.selectedReagent.collectAsStateWithLifecycle()
+
+    val computedEqWeight = remember(molarMassInput, nFactorInput) {
+        val mw = molarMassInput.toDoubleOrNull()
+        val nf = nFactorInput.toDoubleOrNull()
+        if (mw != null && nf != null && mw > 0.0 && nf > 0.0) {
+            mw / nf
+        } else null
+    }
+
+    val parsedFormulaMw = remember(chemicalFormulaInput) {
+        if (chemicalFormulaInput.isNotBlank()) calculateMolarMass(chemicalFormulaInput) else null
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 1. Smart Chemical Formula Input Field at the top of the input section
+        OutlinedTextField(
+            value = chemicalFormulaInput,
+            onValueChange = { viewModel.onChemicalFormulaChanged(it) },
+            label = { Text("Chemical Formula (e.g., H2SO4, Ca(OH)2, CuSO4.5H2O)") },
+            placeholder = { Text("Type formula to auto-fill Mw & n-factor") },
+            leadingIcon = {
+                Icon(
+                    Icons.Default.Science,
+                    contentDescription = null,
+                    tint = NavyPrimary
+                )
+            },
+            trailingIcon = {
+                if (chemicalFormulaInput.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.onChemicalFormulaChanged("") }) {
+                        Icon(Icons.Default.Clear, contentDescription = "Clear Formula")
+                    }
+                }
+            },
+            supportingText = {
+                when {
+                    chemicalFormulaInput.isBlank() -> {
+                        Text("Supports parentheses & hydrates (. or *), e.g., Al2(SO4)3, Na2CO3*10H2O")
+                    }
+                    parsedFormulaMw != null -> {
                         Text(
-                            text = mode.title,
-                            fontSize = 11.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "Parsed Mw = ${String.format(java.util.Locale.US, "%.3f", parsedFormulaMw)} g/mol" +
+                                (computedEqWeight?.let { "  •  EqW = ${String.format(java.util.Locale.US, "%.2f", it)} g/eq" } ?: ""),
+                            color = EmeraldAccent,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = "Check capitalization/parentheses (e.g., H2SO4, Ca(OH)2)",
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
-            }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("normality_formula_input")
+        )
+
+        // 2. Molar Mass & n-factor Row (auto-populated from formula, manually editable)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = molarMassInput,
+                onValueChange = { viewModel.molarMassInput.value = it },
+                label = { Text("Molar Mass (Mw) in g/mol") },
+                placeholder = { Text("e.g. 98.08") },
+                supportingText = {
+                    if (selectedReagent != null) {
+                        Text("${selectedReagent!!.formula}: ${selectedReagent!!.molarMass} g/mol")
+                    } else if (computedEqWeight != null) {
+                        Text(
+                            text = "EqW = ${String.format(java.util.Locale.US, "%.2f", computedEqWeight)} g/eq",
+                            fontWeight = FontWeight.SemiBold,
+                            color = NavyPrimary
+                        )
+                    } else {
+                        Text("Molecular weight (g/mol)")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("normality_mw_input")
+            )
+
+            OutlinedTextField(
+                value = nFactorInput,
+                onValueChange = {
+                    viewModel.nFactorInput.value = it
+                    if (it.isNotBlank()) {
+                        viewModel.nFactorSuggestionReason.value = "Manual override (z=$it)"
+                    } else {
+                        viewModel.nFactorSuggestionReason.value = null
+                    }
+                },
+                label = { Text("n-factor (Valency)") },
+                placeholder = { Text("e.g. 2") },
+                supportingText = {
+                    if (!nFactorSuggestionReason.isNullOrBlank()) {
+                        Text(
+                            text = nFactorSuggestionReason!!,
+                            fontWeight = FontWeight.Medium,
+                            color = NavyPrimary
+                        )
+                    } else if (computedEqWeight != null) {
+                        Text(
+                            text = "EqW = ${String.format(java.util.Locale.US, "%.2f", computedEqWeight)} g/eq",
+                            fontWeight = FontWeight.SemiBold,
+                            color = NavyPrimary
+                        )
+                    } else {
+                        Text("Equivalents / mol")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("normality_nfactor_input")
+            )
         }
-    }
-}
 
-@Composable
-private fun MassVolumeModeInputs(viewModel: NormalityViewModel) {
-    val massInput by viewModel.massInput.collectAsStateWithLifecycle()
-    val massUnit by viewModel.massUnit.collectAsStateWithLifecycle()
-    val eqWeightInput by viewModel.eqWeightInput.collectAsStateWithLifecycle()
-    val volInput by viewModel.volInput.collectAsStateWithLifecycle()
-    val volUnit by viewModel.volUnit.collectAsStateWithLifecycle()
-    val selectedReagent by viewModel.selectedReagent.collectAsStateWithLifecycle()
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 3. Dynamic Solve-for-X Variables: Mass, Volume, Target Normality
         UnitInputRow(
             label = "Mass of Solute",
             value = massInput,
@@ -430,24 +542,9 @@ private fun MassVolumeModeInputs(viewModel: NormalityViewModel) {
             units = MassUnit.values().map { it.label },
             onUnitSelected = { label ->
                 viewModel.massUnit.value = MassUnit.values().first { it.label == label }
-            }
-        )
-
-        OutlinedTextField(
-            value = eqWeightInput,
-            onValueChange = { viewModel.eqWeightInput.value = it },
-            label = { Text("Equivalent Weight (g/eq)") },
-            placeholder = { Text("e.g. 49.04 for H2SO4") },
-            supportingText = {
-                if (selectedReagent != null) {
-                    Text("Auto-populated: ${selectedReagent!!.name} (Mw ${selectedReagent!!.molarMass} ÷ ${selectedReagent!!.nFactor})")
-                } else {
-                    Text("Formula: EqW = Molar Mass (Mw) / n-factor (z)")
-                }
             },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+            placeholder = "Leave empty to calculate",
+            testTag = "normality_mass_input"
         )
 
         UnitInputRow(
@@ -458,8 +555,67 @@ private fun MassVolumeModeInputs(viewModel: NormalityViewModel) {
             units = VolUnit.values().map { it.label },
             onUnitSelected = { label ->
                 viewModel.volUnit.value = VolUnit.values().first { it.label == label }
-            }
+            },
+            placeholder = "Leave empty to calculate",
+            testTag = "normality_volume_input"
         )
+
+        OutlinedTextField(
+            value = targetNormalityInput,
+            onValueChange = { viewModel.targetNormalityInput.value = it },
+            label = { Text("Target Normality (N)") },
+            placeholder = { Text("Leave empty to calculate") },
+            trailingIcon = {
+                if (targetNormalityInput.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.targetNormalityInput.value = "" }) {
+                        Icon(Icons.Default.Clear, contentDescription = "Clear Target Normality")
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("normality_target_n_input")
+        )
+
+        Button(
+            onClick = {
+                val mw = molarMassInput.toDoubleOrNull()
+                val nf = nFactorInput.toDoubleOrNull()
+                if (mw == null || mw <= 0.0 || nf == null || nf <= 0.0) {
+                    Toast.makeText(
+                        context,
+                        "Please enter valid Molar Mass (Mw) and n-factor (> 0)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@Button
+                }
+
+                val isMassEmpty = massInput.isBlank()
+                val isVolEmpty = volInput.isBlank()
+                val isNormEmpty = targetNormalityInput.isBlank()
+                val emptyCount = listOf(isMassEmpty, isVolEmpty, isNormEmpty).count { it }
+
+                if (emptyCount != 1) {
+                    val message = if (emptyCount == 0) {
+                        "All 3 fields are filled. Leave exactly ONE field (Mass, Volume, or Target Normality) empty to solve for it."
+                    } else {
+                        "Please fill in 2 fields and leave exactly ONE field empty to calculate."
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("normality_calculate_button"),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+        ) {
+            Icon(Icons.Default.Calculate, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Calculate", fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -581,15 +737,52 @@ private fun MolarityConverterInputs(viewModel: NormalityViewModel) {
 
 @Composable
 private fun ConcentratedStockInputs(viewModel: NormalityViewModel) {
+    val chemicalFormulaInput by viewModel.chemicalFormulaInput.collectAsStateWithLifecycle()
+    val nFactorSuggestionReason by viewModel.nFactorSuggestionReason.collectAsStateWithLifecycle()
     val sg by viewModel.stockSpecificGravity.collectAsStateWithLifecycle()
     val purity by viewModel.stockPurityPercent.collectAsStateWithLifecycle()
     val targetN by viewModel.stockTargetNormality.collectAsStateWithLifecycle()
     val targetV by viewModel.stockTargetVolume.collectAsStateWithLifecycle()
     val targetVUnit by viewModel.stockTargetVolUnit.collectAsStateWithLifecycle()
-    val eqWeight by viewModel.eqWeightInput.collectAsStateWithLifecycle()
+    val molarMassInput by viewModel.molarMassInput.collectAsStateWithLifecycle()
+    val nFactorInput by viewModel.nFactorInput.collectAsStateWithLifecycle()
     val selectedReagent by viewModel.selectedReagent.collectAsStateWithLifecycle()
 
+    val computedEqWeight = remember(molarMassInput, nFactorInput) {
+        val mw = molarMassInput.toDoubleOrNull()
+        val nf = nFactorInput.toDoubleOrNull()
+        if (mw != null && nf != null && mw > 0.0 && nf > 0.0) {
+            mw / nf
+        } else null
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = chemicalFormulaInput,
+            onValueChange = { viewModel.onChemicalFormulaChanged(it) },
+            label = { Text("Chemical Formula (e.g., H2SO4, HCl, HNO3)") },
+            placeholder = { Text("Type formula to auto-fill Mw & n-factor") },
+            leadingIcon = {
+                Icon(
+                    Icons.Default.Science,
+                    contentDescription = null,
+                    tint = NavyPrimary
+                )
+            },
+            trailingIcon = {
+                if (chemicalFormulaInput.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.onChemicalFormulaChanged("") }) {
+                        Icon(Icons.Default.Clear, contentDescription = "Clear Formula")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("stock_formula_input")
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -617,22 +810,71 @@ private fun ConcentratedStockInputs(viewModel: NormalityViewModel) {
             )
         }
 
-        OutlinedTextField(
-            value = eqWeight,
-            onValueChange = { viewModel.eqWeightInput.value = it },
-            label = { Text("Equivalent Weight (g/eq)") },
-            placeholder = { Text("e.g. 49.04 for H2SO4") },
-            supportingText = {
-                if (selectedReagent != null) {
-                    Text("Reagent: ${selectedReagent!!.name} [EqW = ${selectedReagent!!.equivalentWeight}]")
-                } else {
-                    Text("EqW = Molar Mass / n-factor")
-                }
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = molarMassInput,
+                onValueChange = { viewModel.molarMassInput.value = it },
+                label = { Text("Molar Mass (Mw) in g/mol") },
+                placeholder = { Text("e.g. 98.08") },
+                supportingText = {
+                    if (selectedReagent != null) {
+                        Text("${selectedReagent!!.formula}: ${selectedReagent!!.molarMass} g/mol")
+                    } else if (computedEqWeight != null) {
+                        Text(
+                            text = "EqW = ${String.format(java.util.Locale.US, "%.2f", computedEqWeight)} g/eq",
+                            fontWeight = FontWeight.SemiBold,
+                            color = NavyPrimary
+                        )
+                    } else {
+                        Text("Molecular weight (g/mol)")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("stock_mw_input")
+            )
+
+            OutlinedTextField(
+                value = nFactorInput,
+                onValueChange = {
+                    viewModel.nFactorInput.value = it
+                    if (it.isNotBlank()) {
+                        viewModel.nFactorSuggestionReason.value = "Manual override (z=$it)"
+                    } else {
+                        viewModel.nFactorSuggestionReason.value = null
+                    }
+                },
+                label = { Text("n-factor (Valency)") },
+                placeholder = { Text("e.g. 2") },
+                supportingText = {
+                    if (!nFactorSuggestionReason.isNullOrBlank()) {
+                        Text(
+                            text = nFactorSuggestionReason!!,
+                            fontWeight = FontWeight.Medium,
+                            color = NavyPrimary
+                        )
+                    } else if (computedEqWeight != null) {
+                        Text(
+                            text = "EqW = ${String.format(java.util.Locale.US, "%.2f", computedEqWeight)} g/eq",
+                            fontWeight = FontWeight.SemiBold,
+                            color = NavyPrimary
+                        )
+                    } else {
+                        Text("Equivalents / mol")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("stock_nfactor_input")
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -689,7 +931,7 @@ private fun ResultDisplayCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Calculated Result",
+                    text = if (result.isValid) result.resultLabel else "Calculated Result",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.8f),
                     fontWeight = FontWeight.SemiBold
@@ -712,22 +954,13 @@ private fun ResultDisplayCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             if (result.isValid) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = result.primaryValue,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = result.primaryUnit,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    )
-                }
+                Text(
+                    text = "${result.resultLabel}: ${result.primaryValue} ${result.primaryUnit}",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
 
                 if (result.secondaryValue.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -740,10 +973,10 @@ private fun ResultDisplayCard(
                 }
             } else {
                 Text(
-                    text = result.warning ?: "Enter values to compute",
-                    fontSize = 18.sp,
+                    text = result.warning ?: "Leave empty to calculate",
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = Color.White.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
@@ -1028,7 +1261,9 @@ private fun UnitInputRow(
     selectedUnit: String,
     units: List<String>,
     onUnitSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    testTag: String? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -1039,9 +1274,19 @@ private fun UnitInputRow(
             value = value,
             onValueChange = onValueChange,
             label = { Text(label) },
+            placeholder = placeholder?.let { { Text(it) } },
+            trailingIcon = if (placeholder != null && value.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onValueChange("") }) {
+                        Icon(Icons.Default.Clear, contentDescription = "Clear $label")
+                    }
+                }
+            } else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .let { if (testTag != null) it.testTag(testTag) else it }
         )
 
         var expanded by remember { mutableStateOf(false) }

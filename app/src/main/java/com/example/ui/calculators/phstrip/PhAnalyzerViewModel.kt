@@ -322,7 +322,7 @@ class PhAnalyzerViewModel @JvmOverloads constructor(
     fun predictForProfile(
         colors: List<RgbColor>,
         profile: PhStripProfile,
-        k: Int = 3
+        k: Int = 2
     ): PhPredictionResult? {
         syncEngineWithProfile(profile)
         return predict(colors, k = k)

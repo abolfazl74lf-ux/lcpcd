@@ -2,16 +2,41 @@ package com.example.ui.calculators.ppmtomolarity
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ui.calculators.normality.calculateMolarMass
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.lifecycle.viewModelScope as scope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import java.util.Locale
 
 class PpmToMolarityViewModel : ViewModel() {
     val inputState = MutableStateFlow(AdvPpmInput())
 
     fun updateInput(updater: (AdvPpmInput) -> AdvPpmInput) {
         inputState.value = updater(inputState.value)
+    }
+
+    /**
+     * Parses the entered chemical formula in real time using [calculateMolarMass].
+     * When a valid chemical formula is detected, automatically populates the
+     * Molar Mass of Solute (mm) field and triggers recalculation of dependent concentrations.
+     */
+    fun onCompoundFormulaChanged(formula: String) {
+        val parsedMw = calculateMolarMass(formula)
+        if (parsedMw != null && parsedMw > 0.0) {
+            val formattedMw = String.format(Locale.US, "%.3f", parsedMw)
+                .trimEnd('0')
+                .trimEnd('.')
+            inputState.value = inputState.value.copy(
+                compoundFormula = formula,
+                mm = formattedMw
+            )
+        } else {
+            inputState.value = inputState.value.copy(
+                compoundFormula = formula
+            )
+        }
     }
 
     fun clearAll() {
@@ -66,6 +91,7 @@ class PpmToMolarityViewModel : ViewModel() {
         }
 
         AdvPpmUiState(
+            compoundFormula = input.compoundFormula,
             trace = makeField(input.trace, trace, input.traceUnit.multiplier), traceUnit = input.traceUnit,
             molarity = makeField(input.molarity, mol, input.molarityUnit.multiplier), molarityUnit = input.molarityUnit,
             ww = makeField(input.ww, ww, input.wwUnit.multiplier), wwUnit = input.wwUnit,
@@ -81,14 +107,15 @@ class PpmToMolarityViewModel : ViewModel() {
         if (value == 0.0) return "0"
         val abs = kotlin.math.abs(value)
         return if (abs < 1e-4 || abs > 1e6) {
-            String.format("%.4e", value)
+            String.format(Locale.US, "%.4e", value)
         } else {
-            String.format("%.5f", value).trimEnd('0').trimEnd('.')
+            String.format(Locale.US, "%.5f", value).trimEnd('0').trimEnd('.')
         }
     }
 }
 
 data class AdvPpmInput(
+    val compoundFormula: String = "",
     val trace: String = "", val traceUnit: TraceUnit = TraceUnit.ppm,
     val molarity: String = "", val molarityUnit: MolUnit = MolUnit.M,
     val ww: String = "", val wwUnit: PercentUnit = PercentUnit.Percent,
@@ -102,6 +129,7 @@ data class AdvPpmInput(
 data class FieldState(val text: String = "", val isCalculated: Boolean = false)
 
 data class AdvPpmUiState(
+    val compoundFormula: String = "",
     val trace: FieldState = FieldState(), val traceUnit: TraceUnit = TraceUnit.ppm,
     val molarity: FieldState = FieldState(), val molarityUnit: MolUnit = MolUnit.M,
     val ww: FieldState = FieldState(), val wwUnit: PercentUnit = PercentUnit.Percent,

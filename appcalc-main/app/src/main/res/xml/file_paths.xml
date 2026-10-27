@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <root-path name="root" path="." />
+    <files-path name="internal_files" path="." />
+    <files-path name="camera_files" path="." />
+    <files-path name="timelapse_videos" path="." />
+    <cache-path name="internal_cache" path="." />
+    <cache-path name="camera_images" path="." />
+    <external-path name="external_files" path="." />
+    <external-files-path name="external_files_path" path="." />
+    <external-files-path name="timelapse_videos_ext" path="." />
+    <external-cache-path name="external_cache_path" path="." />
+</paths>

@@ -91,15 +91,18 @@ class PKaViewModel : ViewModel() {
         recalculate()
     }
 
+    private fun String.parseDoubleSafe(): Double? =
+        trim().replace(',', '.').toDoubleOrNull()
+
     fun recalculate() {
         _activeError.value = null
-        val temp = temperatureC.value.toDoubleOrNull() ?: 25.0
+        val temp = temperatureC.value.parseDoubleSafe() ?: 25.0
 
         when (_selectedMethod.value) {
             PKaMethod.POTENTIOMETRIC -> {
                 if (potentiometricSubMode.value == PotentiometricSubMode.DIRECT_EQUILIBRIUM) {
-                    val cRaw = directConc.value.toDoubleOrNull()
-                    val ph = directPH.value.toDoubleOrNull()
+                    val cRaw = directConc.value.parseDoubleSafe()
+                    val ph = directPH.value.parseDoubleSafe()
                     if (cRaw != null && ph != null) {
                         val c = cRaw * directConcUnit.value.multiplier
                         val res = PKaDeterminationEngine.calcPkaFromPH(c, ph, temp)
@@ -114,8 +117,8 @@ class PKaViewModel : ViewModel() {
                         _directPHResult.value = null
                     }
                 } else {
-                    val veq = vEquiv.value.toDoubleOrNull()
-                    val phHalf = halfVPH.value.toDoubleOrNull()
+                    val veq = vEquiv.value.parseDoubleSafe()
+                    val phHalf = halfVPH.value.parseDoubleSafe()
                     if (veq != null && phHalf != null) {
                         val res = PKaDeterminationEngine.calcPkaFromTitrationHalfPoint(veq, phHalf, temp)
                         res.onSuccess {
@@ -132,10 +135,10 @@ class PKaViewModel : ViewModel() {
             }
 
             PKaMethod.SPECTROPHOTOMETRIC -> {
-                val ph = uvvisPH.value.toDoubleOrNull()
-                val aHA = uvvisAbsHA.value.toDoubleOrNull()
-                val aA = uvvisAbsAminus.value.toDoubleOrNull()
-                val a = uvvisAbsIntermediate.value.toDoubleOrNull()
+                val ph = uvvisPH.value.parseDoubleSafe()
+                val aHA = uvvisAbsHA.value.parseDoubleSafe()
+                val aA = uvvisAbsAminus.value.parseDoubleSafe()
+                val a = uvvisAbsIntermediate.value.parseDoubleSafe()
                 if (ph != null && aHA != null && aA != null && a != null) {
                     val res = PKaDeterminationEngine.calcPkaFromSpectrophotometry(ph, aHA, aA, a, temp)
                     res.onSuccess {
@@ -151,9 +154,9 @@ class PKaViewModel : ViewModel() {
             }
 
             PKaMethod.CONDUCTOMETRIC -> {
-                val cRaw = conductConc.value.toDoubleOrNull()
-                val lm = conductLambdaM.value.toDoubleOrNull()
-                val l0 = conductLambda0.value.toDoubleOrNull()
+                val cRaw = conductConc.value.parseDoubleSafe()
+                val lm = conductLambdaM.value.parseDoubleSafe()
+                val l0 = conductLambda0.value.parseDoubleSafe()
                 if (cRaw != null && lm != null && l0 != null) {
                     val c = cRaw * conductConcUnit.value.multiplier
                     val res = PKaDeterminationEngine.calcPkaFromConductivity(c, lm, l0, temp)
@@ -170,7 +173,7 @@ class PKaViewModel : ViewModel() {
             }
 
             PKaMethod.THERMODYNAMIC -> {
-                val deltaG = thermoDeltaG.value.toDoubleOrNull()
+                val deltaG = thermoDeltaG.value.parseDoubleSafe()
                 if (deltaG != null) {
                     val res = PKaDeterminationEngine.calcPkaFromThermodynamics(deltaG, temp)
                     res.onSuccess {

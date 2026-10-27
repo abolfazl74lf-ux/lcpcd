@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -209,19 +210,28 @@ val STANDALONE_LAB_TOOLS = listOf(
     StandaloneLabTool(
         id = "salt_dissolution",
         title = "Salt Formation & Dissolution",
-        subtitle = "Acid/Base counter-ion & neutralizer balance",
+        subtitle = "Calculate stoichiometric base for acid neutralization & final salt concentration",
         route = "salt_dissolution?importMode=true",
-        icon = Icons.Default.Grain,
+        icon = com.example.ui.dashboard.SaltFormationDissolutionVectorIcon,
         testTag = "tool_item_salt_dissolution",
         category = "Solutions"
     ),
     StandaloneLabTool(
         id = "solubility_predictor",
         title = "Solubility Predictor",
-        subtitle = "Aqueous solubility and precipitation rules",
+        subtitle = "Predict salt solubility and view precipitation rules",
         route = "solubility_predictor?importMode=true",
-        icon = Icons.Default.WaterDrop,
+        icon = com.example.ui.dashboard.SolubilityPredictorVectorIcon,
         testTag = "tool_item_solubility_predictor",
+        category = "Solutions"
+    ),
+    StandaloneLabTool(
+        id = "target_ph_adjuster",
+        title = "Target pH Adjuster",
+        subtitle = "Calculate stock volume to reach target pH",
+        route = "target_ph_adjuster?importMode=true",
+        icon = Icons.Default.Colorize,
+        testTag = "tool_item_target_ph_adjuster",
         category = "Solutions"
     ),
     StandaloneLabTool(
@@ -235,12 +245,12 @@ val STANDALONE_LAB_TOOLS = listOf(
     ),
     StandaloneLabTool(
         id = "pka",
-        title = "pKa & Ka Calculator",
-        subtitle = "Acid dissociation constants and ionization",
+        title = "pKa Calculator",
+        subtitle = "Acid dissociation constants Ka and pKa",
         route = "pka?importMode=true",
         icon = Icons.Default.Science,
         testTag = "tool_item_pka",
-        category = "Solutions"
+        category = "Spectroscopy"
     ),
     StandaloneLabTool(
         id = "serial_dilution",

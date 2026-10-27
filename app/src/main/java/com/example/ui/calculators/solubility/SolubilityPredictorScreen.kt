@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -33,7 +34,17 @@ fun SolubilityPredictorScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Solubility Predictor") },
+                title = {
+                    Text(
+                        text = "Solubility Predictor",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -68,6 +79,7 @@ fun SolubilityPredictorScreen(onBack: () -> Unit) {
                     value = "${selectedCation.name} (${selectedCation.displaySymbol})",
                     onValueChange = { },
                     label = { Text("Cation (+)") },
+                    singleLine = true,
                     trailingIcon = {
                         ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedCation)
                     },
@@ -86,7 +98,8 @@ fun SolubilityPredictorScreen(onBack: () -> Unit) {
                             onClick = {
                                 selectedCation = cation
                                 expandedCation = false
-                            }
+                            },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                         )
                     }
                 }
@@ -105,6 +118,7 @@ fun SolubilityPredictorScreen(onBack: () -> Unit) {
                     value = "${selectedAnion.name} (${selectedAnion.displaySymbol})",
                     onValueChange = { },
                     label = { Text("Anion (-)") },
+                    singleLine = true,
                     trailingIcon = {
                         ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedAnion)
                     },
@@ -123,7 +137,8 @@ fun SolubilityPredictorScreen(onBack: () -> Unit) {
                             onClick = {
                                 selectedAnion = anion
                                 expandedAnion = false
-                            }
+                            },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                         )
                     }
                 }
@@ -185,6 +200,29 @@ fun SolubilityPredictorScreen(onBack: () -> Unit) {
                     ) {
                         Text("Molar Mass:", fontWeight = FontWeight.SemiBold)
                         Text(String.format(Locale.US, "%.2f g/mol", result.molarMass))
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Solubility (20°C):", fontWeight = FontWeight.SemiBold)
+                        if (result.exactSolubility != null) {
+                            Text(
+                                text = result.exactSolubility,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        } else {
+                            Text(
+                                text = "Data not available in quick reference",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))

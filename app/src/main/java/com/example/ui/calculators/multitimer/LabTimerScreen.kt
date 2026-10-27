@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -134,6 +135,7 @@ fun LabTimerScreen(
                         currentTimeMs = currentTimeMs,
                         onStart = { viewModel.startTimer(timer) },
                         onPause = { viewModel.pauseTimer(timer) },
+                        onDismissAlarm = { viewModel.dismissAlarm(timer) },
                         onReset = { viewModel.resetTimer(timer) },
                         onDelete = { viewModel.deleteTimer(timer) }
                     )
@@ -147,8 +149,8 @@ fun LabTimerScreen(
             userPresets = userPresets,
             onPresetsChanged = { persistPresets() },
             onDismiss = { showAddDialog = false },
-            onAdd = { title, duration ->
-                viewModel.addTimer(title, duration)
+            onAdd = { title, durationMs, displayUnit ->
+                viewModel.addTimer(title, durationMs, displayUnit)
                 showAddDialog = false
             }
         )
@@ -161,96 +163,166 @@ fun TimerRowItem(
     currentTimeMs: Long,
     onStart: () -> Unit,
     onPause: () -> Unit,
+    onDismissAlarm: () -> Unit = {},
     onReset: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val displayMs = if (timer.state == TimerState.RUNNING && timer.targetEndTimeMs != null) {
-        max(0L, timer.targetEndTimeMs - currentTimeMs)
-    } else {
-        timer.remainingDurationMs
+    val activelyRinging = timer.isRinging || timer.state == TimerState.RINGING
+
+    val displayMs = when {
+        activelyRinging -> 0L
+        timer.state == TimerState.RUNNING && timer.targetEndTimeMs != null ->
+            max(0L, timer.targetEndTimeMs - currentTimeMs)
+        else -> timer.remainingDurationMs
     }
 
     val progress = if (timer.totalDurationMs > 0) {
         displayMs.toFloat() / timer.totalDurationMs.toFloat()
     } else 0f
 
-    val color = when (timer.state) {
-        TimerState.RUNNING -> MaterialTheme.colorScheme.primary
-        TimerState.FINISHED, TimerState.IDLE -> if (displayMs == 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-        TimerState.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
+    val color = when {
+        activelyRinging -> MaterialTheme.colorScheme.error
+        timer.state == TimerState.RUNNING -> MaterialTheme.colorScheme.primary
+        timer.state == TimerState.FINISHED -> MaterialTheme.colorScheme.onSurfaceVariant
+        timer.state == TimerState.IDLE -> if (displayMs == 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        timer.state == TimerState.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    val statusText = when (timer.state) {
-        TimerState.RUNNING -> "Running"
-        TimerState.PAUSED -> "Paused"
-        TimerState.FINISHED, TimerState.IDLE -> if (displayMs == 0L) "Completed" else "Idle"
+    val statusText = when {
+        activelyRinging -> "Ringing! — Time's Up"
+        timer.state == TimerState.RUNNING -> "Running (${timer.displayUnit.label})"
+        timer.state == TimerState.PAUSED -> "Paused (${timer.displayUnit.label})"
+        timer.state == TimerState.FINISHED -> "Completed"
+        else -> if (displayMs == 0L) "Completed" else "Idle (${timer.displayUnit.label})"
     }
 
     OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(96.dp),
-        shape = RoundedCornerShape(12.dp)
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        border = if (activelyRinging) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.error)
+        } else {
+            CardDefaults.outlinedCardBorder()
+        }
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(16.dp)
             ) {
-                // Left Column
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = timer.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = color
-                    )
-                }
-
-                // Center Column
+                // Top Section: Full-Width Header & Status
                 Text(
-                    text = formatTime(displayMs),
-                    fontSize = 28.sp,
+                    text = timer.title,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (activelyRinging) FontWeight.Bold else FontWeight.Normal,
                     color = color,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
-                // Right Actions
+                // Bottom Section: Timer Countdown (Left) & Controls (Right)
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (timer.state == TimerState.RUNNING) {
-                        FilledTonalIconButton(onClick = onPause, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.Pause, contentDescription = "Pause", modifier = Modifier.size(20.dp))
+                    Text(
+                        text = formatCountdownByUnit(displayMs, timer.displayUnit),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = color,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
+
+                    if (activelyRinging) {
+                        Button(
+                            onClick = onDismissAlarm,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(start = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.NotificationsOff,
+                                contentDescription = "Stop Alarm",
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Stop Alarm",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     } else {
-                        FilledTonalIconButton(onClick = onStart, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Start", modifier = Modifier.size(20.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (timer.state == TimerState.RUNNING) {
+                                FilledTonalIconButton(
+                                    onClick = onPause,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Pause,
+                                        contentDescription = "Pause",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            } else {
+                                FilledTonalIconButton(
+                                    onClick = onStart,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Start",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            OutlinedIconButton(
+                                onClick = onReset,
+                                enabled = timer.state != TimerState.IDLE,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Reset",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
-                    }
-
-                    OutlinedIconButton(onClick = onReset, enabled = timer.state != TimerState.IDLE, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Reset", modifier = Modifier.size(20.dp))
-                    }
-
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -268,26 +340,29 @@ fun TimerRowItem(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AddTimerDialog(
     userPresets: SnapshotStateList<Long>,
     onPresetsChanged: () -> Unit = {},
     onDismiss: () -> Unit,
-    onAdd: (String, Long) -> Unit
+    onAdd: (String, Long, TimerDisplayUnit) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
-    var hours by remember { mutableStateOf("") }
-    var minutes by remember { mutableStateOf("") }
-    var seconds by remember { mutableStateOf("") }
+    var durationInput by remember { mutableStateOf("") }
+    var selectedUnit by remember { mutableStateOf(TimerDisplayUnit.MINUTES) }
     var presetToDelete by remember { mutableStateOf<Long?>(null) }
 
-    val currentInputTotalSeconds = remember(hours, minutes, seconds) {
-        val h = hours.toLongOrNull() ?: 0L
-        val m = minutes.toLongOrNull() ?: 0L
-        val s = seconds.toLongOrNull() ?: 0L
-        h * 3600 + m * 60 + s
+    val totalDurationMs = remember(durationInput, selectedUnit) {
+        val value = durationInput.toDoubleOrNull() ?: 0.0
+        if (value > 0.0) {
+            kotlin.math.round(value * selectedUnit.toMillisFactor).toLong()
+        } else {
+            0L
+        }
     }
+
+    val currentInputTotalSeconds = totalDurationMs / 1000L
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -344,12 +419,30 @@ fun AddTimerDialog(
                                     .clip(RoundedCornerShape(8.dp))
                                     .combinedClickable(
                                         onClick = {
-                                            val h = presetSeconds / 3600
-                                            val m = (presetSeconds % 3600) / 60
-                                            val s = presetSeconds % 60
-                                            hours = if (h > 0) h.toString() else ""
-                                            minutes = if (m > 0) m.toString() else ""
-                                            seconds = if (s > 0) s.toString() else ""
+                                            when {
+                                                presetSeconds >= 3600L && presetSeconds % 1800L == 0L -> {
+                                                    selectedUnit = TimerDisplayUnit.HOURS
+                                                    val hVal = presetSeconds / 3600.0
+                                                    durationInput = if (hVal % 1.0 == 0.0) {
+                                                        hVal.toLong().toString()
+                                                    } else {
+                                                        String.format(Locale.US, "%.2f", hVal).trimEnd('0').trimEnd('.')
+                                                    }
+                                                }
+                                                presetSeconds >= 60L && presetSeconds % 30L == 0L -> {
+                                                    selectedUnit = TimerDisplayUnit.MINUTES
+                                                    val mVal = presetSeconds / 60.0
+                                                    durationInput = if (mVal % 1.0 == 0.0) {
+                                                        mVal.toLong().toString()
+                                                    } else {
+                                                        String.format(Locale.US, "%.1f", mVal)
+                                                    }
+                                                }
+                                                else -> {
+                                                    selectedUnit = TimerDisplayUnit.SECONDS
+                                                    durationInput = presetSeconds.toString()
+                                                }
+                                            }
                                         },
                                         onLongClick = {
                                             presetToDelete = presetSeconds
@@ -378,48 +471,79 @@ fun AddTimerDialog(
                     )
                 }
 
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Single Duration Input Field (supports decimals like 1.5)
+                OutlinedTextField(
+                    value = durationInput,
+                    onValueChange = { input ->
+                        if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                            durationInput = input
+                        }
+                    },
+                    label = { Text("Duration") },
+                    placeholder = {
+                        Text(
+                            when (selectedUnit) {
+                                TimerDisplayUnit.HOURS -> "e.g., 1.5"
+                                TimerDisplayUnit.MINUTES -> "e.g., 90.0"
+                                TimerDisplayUnit.SECONDS -> "e.g., 5400"
+                            }
+                        )
+                    },
+                    trailingIcon = {
+                        Text(
+                            text = selectedUnit.suffix,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 12.dp)
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Spacer(modifier = Modifier.height(12.dp))
 
+                Text(
+                    text = "Display & Input Unit:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Unit Selector Row of 3 FilterChips: Hours (h), Minutes (m), Seconds (s)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
-                        value = hours,
-                        onValueChange = { if (it.length <= 2) hours = it },
-                        label = { Text("Hr") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = minutes,
-                        onValueChange = { if (it.length <= 2) minutes = it },
-                        label = { Text("Min") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = seconds,
-                        onValueChange = { if (it.length <= 2) seconds = it },
-                        label = { Text("Sec") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    TimerDisplayUnit.entries.forEach { unit ->
+                        val isSelected = selectedUnit == unit
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedUnit = unit },
+                            label = {
+                                Text(
+                                    text = unit.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
                 OutlinedButton(
                     onClick = {
-                        val h = hours.toLongOrNull() ?: 0L
-                        val m = minutes.toLongOrNull() ?: 0L
-                        val s = seconds.toLongOrNull() ?: 0L
-                        val totalSeconds = h * 3600 + m * 60 + s
-                        if (totalSeconds > 0L && !userPresets.contains(totalSeconds)) {
-                            userPresets.add(totalSeconds)
+                        if (currentInputTotalSeconds > 0L && !userPresets.contains(currentInputTotalSeconds)) {
+                            userPresets.add(currentInputTotalSeconds)
                             onPresetsChanged()
                         }
                     },
@@ -433,15 +557,15 @@ fun AddTimerDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val h = hours.toLongOrNull() ?: 0L
-                    val m = minutes.toLongOrNull() ?: 0L
-                    val s = seconds.toLongOrNull() ?: 0L
-                    val totalMs = (h * 3600 + m * 60 + s) * 1000
-                    if (totalMs > 0) {
-                        onAdd(if (title.isBlank()) "Timer" else title, totalMs)
+                    if (totalDurationMs > 0L) {
+                        onAdd(
+                            title.ifBlank { "Timer" },
+                            totalDurationMs,
+                            selectedUnit
+                        )
                     }
                 },
-                enabled = currentInputTotalSeconds > 0L
+                enabled = totalDurationMs > 0L
             ) {
                 Text("Add")
             }
@@ -495,15 +619,29 @@ fun formatPresetLabel(totalSeconds: Long): String {
     return parts.joinToString(" ")
 }
 
-fun formatTime(ms: Long): String {
-    val totalSec = ms / 1000
-    val h = totalSec / 3600
-    val m = (totalSec % 3600) / 60
-    val s = totalSec % 60
-    return if (h > 0) {
-        String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
-    } else {
-        String.format(Locale.US, "%02d:%02d", m, s)
+/**
+ * Formats the remaining milliseconds mathematically based on the timer's saved [TimerDisplayUnit].
+ * Quantizes to whole seconds so the UI dynamically updates every second:
+ * - SECONDS: integer with 's' suffix (e.g., "5400 s")
+ * - MINUTES: decimal with 1 or 2 decimal places and 'm' suffix (e.g., "90.0 m" or "89.98 m")
+ * - HOURS: decimal with 2 decimal places and 'h' suffix (e.g., "1.50 h")
+ */
+fun formatCountdownByUnit(ms: Long, displayUnit: TimerDisplayUnit): String {
+    val remainingSeconds = if (ms <= 0L) 0L else kotlin.math.ceil(ms / 1000.0).toLong()
+    return when (displayUnit) {
+        TimerDisplayUnit.SECONDS -> "${remainingSeconds} s"
+        TimerDisplayUnit.MINUTES -> {
+            val minutes = remainingSeconds / 60.0
+            if (remainingSeconds % 6L == 0L) {
+                String.format(Locale.US, "%.1f m", minutes)
+            } else {
+                String.format(Locale.US, "%.2f m", minutes)
+            }
+        }
+        TimerDisplayUnit.HOURS -> {
+            val hours = remainingSeconds / 3600.0
+            String.format(Locale.US, "%.2f h", hours)
+        }
     }
 }
 
@@ -521,12 +659,16 @@ private fun shareAllTimers(context: Context, timers: List<TimerEntity>, currentT
         } else {
             timer.remainingDurationMs
         }
-        val statusText = when (timer.state) {
-            TimerState.RUNNING -> "Running"
-            TimerState.PAUSED -> "Paused"
-            TimerState.FINISHED, TimerState.IDLE -> if (displayMs == 0L) "Completed" else "Idle"
+        val statusText = when {
+            timer.isRinging || timer.state == TimerState.RINGING -> "Ringing"
+            timer.state == TimerState.RUNNING -> "Running"
+            timer.state == TimerState.PAUSED -> "Paused"
+            timer.state == TimerState.FINISHED -> "Completed"
+            else -> if (displayMs == 0L) "Completed" else "Idle"
         }
-        sb.append("- ${timer.title}: $statusText - ${formatTime(displayMs)} / ${formatTime(timer.totalDurationMs)}\n")
+        val currentFormatted = formatCountdownByUnit(displayMs, timer.displayUnit)
+        val totalFormatted = formatCountdownByUnit(timer.totalDurationMs, timer.displayUnit)
+        sb.append("- ${timer.title}: $statusText - $currentFormatted / $totalFormatted\n")
     }
 
     val intent = Intent(Intent.ACTION_SEND).apply {

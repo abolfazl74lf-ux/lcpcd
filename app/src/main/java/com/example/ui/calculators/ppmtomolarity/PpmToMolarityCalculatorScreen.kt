@@ -18,19 +18,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.*
+import com.example.ui.calculators.normality.calculateMolarMass
 import com.example.ui.components.ShareAction
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,13 +51,9 @@ fun PpmToMolarityCalculatorScreen(
     onBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
 
-    
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("ppm_molarity")
-    
-        var showTheorySheet by remember { mutableStateOf(false) }
+    var showTheorySheet by remember { mutableStateOf(false) }
 
     if (showTheorySheet) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -54,28 +62,60 @@ fun PpmToMolarityCalculatorScreen(
         }
     }
 
+    val parsedFormulaMw = remember(uiState.compoundFormula) {
+        if (uiState.compoundFormula.isNotBlank()) calculateMolarMass(uiState.compoundFormula) else null
+    }
+
+    val shareText = remember(uiState, parsedFormulaMw) {
+        val mwDisplay = uiState.mm.text.ifBlank {
+            parsedFormulaMw?.let { String.format(Locale.US, "%.2f", it) } ?: ""
+        }
+        val compoundHeader = if (uiState.compoundFormula.isNotBlank()) {
+            if (mwDisplay.isNotBlank()) {
+                "Compound: ${uiState.compoundFormula.trim()} (Mw: $mwDisplay ${uiState.mmUnit.label})"
+            } else {
+                "Compound: ${uiState.compoundFormula.trim()}"
+            }
+        } else {
+            "Compound: Unspecified"
+        }
+        buildString {
+            appendLine(compoundHeader)
+            appendLine("--- Concentration Conversions ---")
+            appendLine("Trace (PPM): ${uiState.trace.text} ${uiState.traceUnit.label}")
+            appendLine("Molarity: ${uiState.molarity.text} ${uiState.molarityUnit.label}")
+            appendLine("% (w/w): ${uiState.ww.text} ${uiState.wwUnit.label}")
+            appendLine("% (w/v): ${uiState.wv.text} ${uiState.wvUnit.label}")
+            appendLine("% (v/v): ${uiState.vv.text} ${uiState.vvUnit.label}")
+            appendLine("Molar Mass: ${uiState.mm.text} ${uiState.mmUnit.label}")
+            appendLine("Density Solution: ${uiState.ds.text} ${uiState.dsUnit.label}")
+            append("Density Solute: ${uiState.dsolute.text} ${uiState.dsoluteUnit.label}")
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Concentration Converter") },
+                title = {
+                    Text(
+                        text = "Concentration Converter",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    val shareText = "Concentration Converter\n\nTrace (PPM): ${uiState.trace.text} ${uiState.traceUnit.label}\nMolarity: ${uiState.molarity.text} ${uiState.molarityUnit.label}\n% (w/w): ${uiState.ww.text} ${uiState.wwUnit.label}\n% (w/v): ${uiState.wv.text} ${uiState.wvUnit.label}\n% (v/v): ${uiState.vv.text} ${uiState.vvUnit.label}\nMolar Mass: ${uiState.mm.text} ${uiState.mmUnit.label}\nDensity Solution: ${uiState.ds.text} ${uiState.dsUnit.label}\nDensity Solute: ${uiState.dsolute.text} ${uiState.dsoluteUnit.label}"
                     ShareAction(text = shareText)
                     IconButton(onClick = { showTheorySheet = true }) {
                         Icon(androidx.compose.material.icons.Icons.Outlined.Info, contentDescription = "Theory")
-                    }
-
-                    IconButton(onClick = { dashboardViewModel.toggleFavorite("ppm_molarity") }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
                     }
                     IconButton(onClick = { viewModel.clearAll() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Clear All")
@@ -88,9 +128,67 @@ fun PpmToMolarityCalculatorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(16.dp),
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // 1. Top Input Field: Chemical Formula / Compound
+            item {
+                OutlinedTextField(
+                    value = uiState.compoundFormula,
+                    onValueChange = { formula ->
+                        viewModel.onCompoundFormulaChanged(formula)
+                    },
+                    label = {
+                        Text("Chemical Formula / Compound (e.g., NaCl, H2SO4, CuSO4.5H2O)")
+                    },
+                    placeholder = {
+                        Text("Type formula to auto-calculate Molar Mass")
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Science,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    trailingIcon = {
+                        if (uiState.compoundFormula.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.onCompoundFormulaChanged("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear Formula")
+                            }
+                        }
+                    },
+                    supportingText = {
+                        if (parsedFormulaMw != null) {
+                            Text(
+                                text = "Auto-calculated Molar Mass: ${String.format(Locale.US, "%.3f", parsedFormulaMw).trimEnd('0').trimEnd('.')} g/mol",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        } else if (uiState.compoundFormula.isNotBlank()) {
+                            Text("Custom compound label (enter Molar Mass manually below if needed)")
+                        } else {
+                            Text("Auto-populates Molar Mass of Solute & updates Molarity conversions")
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("concentration_converter_formula_input")
+                )
+            }
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -126,7 +224,9 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.traceUnit,
                     units = TraceUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(traceUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) }
                 )
             }
 
@@ -138,7 +238,9 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.molarityUnit,
                     units = MolUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(molarityUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) }
                 )
             }
 
@@ -150,10 +252,12 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.wvUnit,
                     units = PercentUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(wvUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) }
                 )
             }
-            
+
             item {
                 OmniInputRow(
                     label = "Mass Percent (w/w)",
@@ -162,7 +266,9 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.wwUnit,
                     units = PercentUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(wwUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) }
                 )
             }
 
@@ -174,7 +280,9 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.vvUnit,
                     units = PercentUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(vvUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) }
                 )
             }
 
@@ -199,10 +307,12 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.mmUnit,
                     units = MwUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(mmUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) }
                 )
             }
-            
+
             item {
                 OmniInputRow(
                     label = "Density of Solution",
@@ -211,7 +321,9 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.dsUnit,
                     units = DensityUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(dsUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) }
                 )
             }
 
@@ -223,8 +335,14 @@ fun PpmToMolarityCalculatorScreen(
                     selectedUnit = uiState.dsoluteUnit,
                     units = DensityUnit.values(),
                     onUnitSelected = { u -> viewModel.updateInput { it.copy(dsoluteUnit = u) } },
-                    unitLabel = { it.label }
+                    unitLabel = { it.label },
+                    imeAction = ImeAction.Done,
+                    onImeAction = { focusManager.clearFocus() }
                 )
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(120.dp))
             }
         }
     }
@@ -239,7 +357,9 @@ private fun <T : Enum<T>> OmniInputRow(
     selectedUnit: T,
     units: Array<T>,
     onUnitSelected: (T) -> Unit,
-    unitLabel: (T) -> String
+    unitLabel: (T) -> String,
+    imeAction: ImeAction = ImeAction.Next,
+    onImeAction: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -253,7 +373,15 @@ private fun <T : Enum<T>> OmniInputRow(
             value = fieldState.text,
             onValueChange = onValueChange,
             label = { Text(label) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { onImeAction() },
+                onDone = { onImeAction() }
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f),
             textStyle = LocalTextStyle.current.copy(
@@ -277,10 +405,13 @@ private fun <T : Enum<T>> OmniInputRow(
                 value = unitLabel(selectedUnit),
                 onValueChange = {},
                 readOnly = true,
+                singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                modifier = Modifier.menuAnchor()
+                modifier = Modifier
+                    .menuAnchor()
+                    .focusProperties { canFocus = false }
             )
             ExposedDropdownMenu(
                 expanded = expanded,
@@ -298,5 +429,5 @@ private fun <T : Enum<T>> OmniInputRow(
             }
         }
     }
-
 }
+

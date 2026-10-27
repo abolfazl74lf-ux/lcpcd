@@ -11,7 +11,89 @@ class MolarityViewModel : ViewModel() {
     val inputState = MutableStateFlow(MolarityInput())
 
     fun updateInput(updater: (MolarityInput) -> MolarityInput) {
-        inputState.value = updater(inputState.value)
+        val prev = inputState.value
+        val rawNext = updater(prev)
+        inputState.value = normalizeInput(prev, rawNext)
+    }
+
+    fun updateField(field: MolarityField, rawValue: String) {
+        val prev = inputState.value
+        val updatedOrder = if (rawValue.isNotBlank()) {
+            listOf(field) + prev.editOrder.filter { it != field }
+        } else {
+            prev.editOrder.filter { it != field }
+        }
+        val rawNext = when (field) {
+            MolarityField.MASS -> prev.copy(mass = rawValue, editOrder = updatedOrder)
+            MolarityField.MW -> prev.copy(mw = rawValue, editOrder = updatedOrder)
+            MolarityField.VOLUME -> prev.copy(volume = rawValue, editOrder = updatedOrder)
+            MolarityField.CONC -> prev.copy(conc = rawValue, editOrder = updatedOrder)
+            MolarityField.MOLARITY -> prev.copy(molarity = rawValue, editOrder = updatedOrder)
+        }
+        inputState.value = pruneOverconstrainedInputs(rawNext)
+    }
+
+    private fun normalizeInput(prev: MolarityInput, next: MolarityInput): MolarityInput {
+        val changedField = when {
+            next.mass != prev.mass -> MolarityField.MASS to next.mass
+            next.mw != prev.mw -> MolarityField.MW to next.mw
+            next.volume != prev.volume -> MolarityField.VOLUME to next.volume
+            next.conc != prev.conc -> MolarityField.CONC to next.conc
+            next.molarity != prev.molarity -> MolarityField.MOLARITY to next.molarity
+            else -> null
+        }
+        if (changedField != null) {
+            val (field, value) = changedField
+            val updatedOrder = if (value.isNotBlank()) {
+                listOf(field) + next.editOrder.filter { it != field }
+            } else {
+                next.editOrder.filter { it != field }
+            }
+            return pruneOverconstrainedInputs(next.copy(editOrder = updatedOrder))
+        }
+        return pruneOverconstrainedInputs(next)
+    }
+
+    /**
+     * Ensures at most 3 independent inputs are active at once, and at most 2 within
+     * either coupled triangle ({MASS, VOLUME, CONC} or {CONC, MW, MOLARITY}), keeping
+     * the most recently edited fields and clearing the oldest conflicting field so it
+     * can be recalculated automatically.
+     */
+    private fun pruneOverconstrainedInputs(input: MolarityInput): MolarityInput {
+        val mvcGroup = setOf(MolarityField.MASS, MolarityField.VOLUME, MolarityField.CONC)
+        val cmmGroup = setOf(MolarityField.CONC, MolarityField.MW, MolarityField.MOLARITY)
+
+        fun hasValue(field: MolarityField): Boolean = when (field) {
+            MolarityField.MASS -> input.mass.isNotBlank()
+            MolarityField.MW -> input.mw.isNotBlank()
+            MolarityField.VOLUME -> input.volume.isNotBlank()
+            MolarityField.CONC -> input.conc.isNotBlank()
+            MolarityField.MOLARITY -> input.molarity.isNotBlank()
+        }
+
+        val orderedNonEmpty = (input.editOrder + MolarityField.entries)
+            .distinct()
+            .filter { hasValue(it) }
+
+        val kept = mutableSetOf<MolarityField>()
+        for (field in orderedNonEmpty) {
+            val candidate = kept + field
+            val mvcCount = candidate.count { it in mvcGroup }
+            val cmmCount = candidate.count { it in cmmGroup }
+            if (candidate.size <= 3 && mvcCount <= 2 && cmmCount <= 2) {
+                kept.add(field)
+            }
+        }
+
+        return input.copy(
+            mass = if (MolarityField.MASS in kept) input.mass else "",
+            mw = if (MolarityField.MW in kept) input.mw else "",
+            volume = if (MolarityField.VOLUME in kept) input.volume else "",
+            conc = if (MolarityField.CONC in kept) input.conc else "",
+            molarity = if (MolarityField.MOLARITY in kept) input.molarity else "",
+            editOrder = orderedNonEmpty.filter { it in kept }
+        )
     }
 
     fun clearAll() {
@@ -73,9 +155,9 @@ class MolarityViewModel : ViewModel() {
         if (value == 0.0) return "0"
         val abs = kotlin.math.abs(value)
         return if (abs < 1e-4 || abs > 1e6) {
-            String.format("%.4e", value)
+            String.format(java.util.Locale.US, "%.4e", value)
         } else {
-            String.format("%.4f", value).trimEnd('0').trimEnd('.')
+            String.format(java.util.Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
         }
     }
 
@@ -121,12 +203,17 @@ class MolarityViewModel : ViewModel() {
     }
 }
 
+enum class MolarityField {
+    MASS, MW, VOLUME, CONC, MOLARITY
+}
+
 data class MolarityInput(
     val mass: String = "", val massUnit: MassUnit = MassUnit.g,
     val mw: String = "", val mwUnit: MwUnit = MwUnit.g_mol,
     val volume: String = "", val volUnit: VolUnit = VolUnit.L,
     val conc: String = "", val concUnit: ConcUnit = ConcUnit.g_L,
-    val molarity: String = "", val molarityUnit: MolUnit = MolUnit.M
+    val molarity: String = "", val molarityUnit: MolUnit = MolUnit.M,
+    val editOrder: List<MolarityField> = emptyList()
 )
 
 data class FieldState(val text: String = "", val isCalculated: Boolean = false)
@@ -143,13 +230,21 @@ enum class MassUnit(val label: String, val multiplier: Double) {
     ug("µg", 1e-6), mg("mg", 1e-3), g("g", 1.0), kg("kg", 1e3)
 }
 enum class MwUnit(val label: String, val multiplier: Double) {
-    g_mol("g/mol", 1.0)
+    g_mol("g/mol", 1.0),
+    Da("Da", 1.0),
+    kDa("kDa", 1e3),
+    kg_mol("kg/mol", 1e3)
 }
 enum class VolUnit(val label: String, val multiplier: Double) {
     uL("µL", 1e-6), mL("mL", 1e-3), L("L", 1.0)
 }
 enum class ConcUnit(val label: String, val multiplier: Double) {
-    ug_L("µg/L", 1e-6), mg_L("mg/L", 1e-3), g_L("g/L", 1.0)
+    ug_L("µg/L", 1e-6),
+    mg_L("mg/L", 1e-3),
+    g_L("g/L", 1.0),
+    ng_mL("ng/mL", 1e-6),
+    ug_mL("µg/mL", 1e-3),
+    mg_mL("mg/mL", 1.0)
 }
 enum class MolUnit(val label: String, val multiplier: Double) {
     M("M", 1.0), mM("mM", 1e-3), uM("µM", 1e-6), nM("nM", 1e-9), pM("pM", 1e-12)

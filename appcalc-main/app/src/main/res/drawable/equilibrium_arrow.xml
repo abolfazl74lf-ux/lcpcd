@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Top arrow pointing right (harpoon) -->
+    <path
+        android:strokeColor="#0F172A"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M16,38 L80,38 M64,26 L80,38" />
+    <!-- Bottom arrow pointing left (harpoon) -->
+    <path
+        android:strokeColor="#0F172A"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M16,58 L80,58 M32,70 L16,58" />
+</vector>

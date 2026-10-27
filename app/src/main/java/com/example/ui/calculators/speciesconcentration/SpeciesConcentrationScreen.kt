@@ -10,8 +10,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -22,10 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -171,20 +177,10 @@ fun SpeciesConcentrationContent(
     viewModel: SpeciesConcentrationViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
 
     var concUnitDropdownExpanded by remember { mutableStateOf(false) }
     var volUnitDropdownExpanded by remember { mutableStateOf(false) }
-
-    val solidPresets = listOf(
-        Triple("CuSO4", setOf("Cu"), "100"),
-        Triple("CuSO4", setOf("S", "O"), "250"), // Sulfate target
-        Triple("(NH4)2SO4", setOf("N", "H"), "50"), // Ammonium target
-        Triple("FeCl3", setOf("Fe"), "200"),
-        Triple("KMnO4", setOf("Mn", "O"), "150"), // Permanganate target
-        Triple("CaCl2.2H2O", setOf("Ca"), "250"),
-        Triple("ZnSO4.7H2O", setOf("Zn"), "100"),
-        Triple("Na2HPO4", setOf("P", "O"), "80") // Phosphate target
-    )
 
     val liquidPresets = listOf(
         Triple("NaOCl", setOf("Cl"), "200") to Pair("12.5", "1.08"),  // Commercial bleach
@@ -324,8 +320,8 @@ fun SpeciesConcentrationContent(
                     OutlinedTextField(
                         value = state.formulaInput,
                         onValueChange = { viewModel.updateFormula(it) },
-                        label = { Text("Chemical Formula (e.g. CuSO4, NaOCl, CaCl2.2H2O)") },
-                        placeholder = { Text("CuSO4") },
+                        label = { Text("Chemical Formula") },
+                        placeholder = { Text("Chemical Formula") },
                         singleLine = true,
                         isError = state.errorMessage != null && state.formulaInput.isNotEmpty(),
                         supportingText = {
@@ -342,6 +338,16 @@ fun SpeciesConcentrationContent(
                                 }
                             }
                         },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                viewModel.commitCurrentPrecursorToRecent()
+                                focusManager.clearFocus()
+                            }
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("chemical_formula_text_field")
@@ -388,40 +394,42 @@ fun SpeciesConcentrationContent(
                         }
                     }
 
-                    // Quick Preset Chips
+                    // Dynamic Recent Precursors / Stock Presets
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = if (state.precursorMode == PrecursorMode.Solid) "Analytical Compound Presets:" else "Common Liquid Stocks (Bleach, Acids):",
+                        text = if (state.precursorMode == PrecursorMode.Solid) "Recent Precursors:" else "Common Liquid Stocks (Bleach, Acids):",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (state.precursorMode == PrecursorMode.Solid) {
-                            solidPresets.forEach { (formula, targets, conc) ->
+                    if (state.precursorMode == PrecursorMode.Solid) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("recent_precursors_row"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(
+                                items = state.recentPrecursors,
+                                key = { it }
+                            ) { formula ->
                                 AssistChip(
                                     onClick = {
-                                        viewModel.applyPreset(
-                                            formula = formula,
-                                            targetElems = targets,
-                                            conc = conc,
-                                            unit = ConcentrationUnit.MgPerL,
-                                            mode = PrecursorMode.Solid
-                                        )
+                                        viewModel.selectRecentPrecursor(formula)
                                     },
-                                    label = {
-                                        val targetStr = targets.joinToString("+")
-                                        Text("$formula ($targetStr)")
-                                    }
+                                    label = { Text(formula) },
+                                    modifier = Modifier.testTag("recent_precursor_chip_$formula")
                                 )
                             }
-                        } else {
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             liquidPresets.forEach { (triple, pair) ->
                                 val (formula, targets, conc) = triple
                                 val (percent, density) = pair
@@ -446,7 +454,7 @@ fun SpeciesConcentrationContent(
                         }
                     }
 
-                    // Total Molar Mass Readout
+                    // Molar Mass Readout (Single-line layout)
                     if (state.isFormulaValid && state.totalMolarMass > 0.0) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Surface(
@@ -462,16 +470,20 @@ fun SpeciesConcentrationContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Total Compound Molar Mass:",
+                                    text = "Molar Mass:",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = String.format(Locale.US, "%.3f g/mol", state.totalMolarMass),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -859,6 +871,25 @@ fun SpeciesConcentrationContent(
 
         // Section 4: Result Card (Solid Mass vs Liquid Pipette Volume)
         item {
+            var outputMassUnit by remember { mutableStateOf("mg") }
+            var outputMassMenuExpanded by remember { mutableStateOf(false) }
+            val outputMassUnits = listOf("mg", "g", "kg")
+
+            fun formatMassForUnit(grams: Double, unit: String): String {
+                val converted = when (unit) {
+                    "mg" -> grams * 1000.0
+                    "kg" -> grams / 1000.0
+                    else -> grams // "g"
+                }
+                if (converted == 0.0) return "0.000"
+                val absVal = kotlin.math.abs(converted)
+                return when {
+                    absVal < 0.0001 || absVal >= 1_000_000.0 -> String.format(Locale.US, "%.3e", converted)
+                    absVal < 0.01 -> String.format(Locale.US, "%.5f", converted)
+                    else -> String.format(Locale.US, "%.3f", converted)
+                }
+            }
+
             if (state.precursorMode == PrecursorMode.Solid) {
                 // SOLID PRECURSOR RESULT CARD
                 AnimatedVisibility(
@@ -867,6 +898,12 @@ fun SpeciesConcentrationContent(
                     exit = fadeOut()
                 ) {
                     state.requiredCompoundMassGrams?.let { compoundGrams ->
+                        val formattedPrimaryMass = formatMassForUnit(compoundGrams, outputMassUnit)
+                        val formattedTargetSpeciesMass = formatMassForUnit(
+                            state.targetElementMassGrams ?: 0.0,
+                            outputMassUnit
+                        )
+
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -895,38 +932,75 @@ fun SpeciesConcentrationContent(
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // Prominent Result Readout with Dynamic Output Scaling
+                                // Single Result Readout with Clickable Output Unit Selector ("mg", "g", "kg")
                                 Row(
-                                    verticalAlignment = Alignment.Bottom,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    val formatted = state.formattedCompoundMass
-                                    val primaryVal = formatted?.primaryValue ?: String.format(Locale.US, "%.4f", compoundGrams)
-                                    val primaryUnit = formatted?.primaryUnit ?: "g"
-                                    val secondaryText = formatted?.secondaryDisplay ?: "(${String.format(Locale.US, "%.2f", state.requiredCompoundMassMg ?: (compoundGrams * 1000))} mg)"
-
                                     Text(
-                                        text = primaryVal,
+                                        text = formattedPrimaryMass,
                                         style = MaterialTheme.typography.displayMedium,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
                                     )
-                                    Text(
-                                        text = " $primaryUnit",
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = EmeraldGreen,
-                                        modifier = Modifier.padding(bottom = 6.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = secondaryText,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
+
+                                    Box {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = EmeraldGreen.copy(alpha = 0.12f),
+                                            border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.4f)),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { outputMassMenuExpanded = true }
+                                                .testTag("output_mass_unit_selector")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = outputMassUnit,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = EmeraldGreen
+                                                )
+                                                Spacer(modifier = Modifier.width(2.dp))
+                                                Icon(
+                                                    imageVector = Icons.Default.ArrowDropDown,
+                                                    contentDescription = "Select Output Mass Unit",
+                                                    tint = EmeraldGreen,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = outputMassMenuExpanded,
+                                            onDismissRequest = { outputMassMenuExpanded = false }
+                                        ) {
+                                            outputMassUnits.forEach { unit ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = unit,
+                                                            fontWeight = if (unit == outputMassUnit) FontWeight.Bold else FontWeight.Normal,
+                                                            color = if (unit == outputMassUnit) EmeraldGreen else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        outputMassUnit = unit
+                                                        outputMassMenuExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+
+                                Spacer(modifier = Modifier.height(6.dp))
 
                                 Text(
                                     text = "Mass of pure ${state.formulaInput.trim()} needed to achieve ${state.targetConcentration} ${state.concentrationUnit.label} of ${state.selectedTargetElementDisplay} in ${state.targetVolume} ${state.volumeUnit.label}.",
@@ -938,7 +1012,7 @@ fun SpeciesConcentrationContent(
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                // Stoichiometry Breakdown Details
+                                // Stoichiometry Breakdown Details (Single-Unit Target Species Mass)
                                 Text(
                                     text = "Stoichiometric Breakdown:",
                                     style = MaterialTheme.typography.labelSmall,
@@ -957,7 +1031,7 @@ fun SpeciesConcentrationContent(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = String.format(Locale.US, "%.4f g (%.1f mg)", state.targetElementMassGrams ?: 0.0, (state.targetElementMassGrams ?: 0.0) * 1000),
+                                        text = "$formattedTargetSpeciesMass $outputMassUnit",
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace,
@@ -1006,7 +1080,7 @@ fun SpeciesConcentrationContent(
 
                                 Spacer(modifier = Modifier.height(14.dp))
 
-                                // Preparation Steps Card
+                                // Preparation Steps Card (Dynamic outputMassUnit)
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -1020,8 +1094,7 @@ fun SpeciesConcentrationContent(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
-                                        val formatted = state.formattedCompoundMass
-                                        val massLabel = if (formatted != null) "${formatted.primaryValue} ${formatted.primaryUnit}" else String.format(Locale.US, "%.4f g", compoundGrams)
+                                        val massLabel = "$formattedPrimaryMass $outputMassUnit"
                                         Text(
                                             text = "1. Weigh exactly $massLabel of ${state.formulaInput.trim()} on an analytical balance.\n" +
                                                     "2. Dissolve in ~80% of solvent (${state.volumeUnit.label}) with stirring.\n" +

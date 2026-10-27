@@ -67,6 +67,18 @@ class AiCopilotViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         refreshActiveProvider()
 
+        viewModelScope.launch {
+            vault.activeProvider.collect {
+                refreshActiveProvider()
+            }
+        }
+
+        viewModelScope.launch {
+            vault.lastUpdateTrigger.collect {
+                refreshActiveProvider()
+            }
+        }
+
         // Welcome message
         val welcome = AiCopilotMessage(
             sender = MessageSender.COPILOT,
@@ -76,6 +88,17 @@ class AiCopilotViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun startVoiceAssistantRecording() {
+        refreshActiveProvider()
+        if (!_uiState.value.hasApiKey) {
+            _uiState.update {
+                it.copy(
+                    showVaultModal = true,
+                    toastMessage = "Please enter your personal ${AiProvidersRegistry.get(_uiState.value.activeProvider).name} API key first."
+                )
+            }
+            return
+        }
+
         stopTts()
         voicePipelineJob?.cancel()
         timerJob?.cancel()

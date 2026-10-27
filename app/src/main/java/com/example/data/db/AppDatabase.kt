@@ -46,7 +46,7 @@ import com.example.ui.calculators.phstrip.PhReferenceTypeConverters
         PageFtsEntity::class,
         CalcTapeEntity::class
     ],
-    version = 24,
+    version = 26,
     exportSchema = false
 )
 @TypeConverters(

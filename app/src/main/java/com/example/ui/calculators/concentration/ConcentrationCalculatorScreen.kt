@@ -29,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,12 +42,7 @@ fun ConcentrationCalculatorScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
 
-    
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("concentration")
-    
-        var showTheorySheet by remember { mutableStateOf(false) }
+    var showTheorySheet by remember { mutableStateOf(false) }
 
     if (showTheorySheet) {
         @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -57,7 +54,17 @@ fun ConcentrationCalculatorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Concentration Calculator") },
+                title = {
+                    Text(
+                        text = "Concentration Calculator",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -68,14 +75,6 @@ fun ConcentrationCalculatorScreen(
                     if (result.calculatedFields.isNotEmpty()) { ShareAction(text = shareText) }
                     IconButton(onClick = { showTheorySheet = true }) {
                         Icon(androidx.compose.material.icons.Icons.Outlined.Info, contentDescription = "Theory")
-                    }
-
-                    IconButton(onClick = { dashboardViewModel.toggleFavorite("concentration") }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
                     }
                 }
             )
@@ -97,25 +96,27 @@ fun ConcentrationCalculatorScreen(
                         value = state.method.title,
                         onValueChange = {},
                         readOnly = true,
+                        singleLine = true,
                         label = { Text("Calculation Method") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
                         onDismissRequest = { expanded = false }
                     ) {
-                        AdvCalcMethod.values().forEach { method ->
+                        AdvCalcMethod.entries.forEach { method ->
                             DropdownMenuItem(
                                 text = { Text(method.title) },
                                 onClick = {
                                     viewModel.updateState { it.copy(method = method) }
                                     expanded = false
-                                }
+                                },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                             )
                         }
                     }
@@ -397,6 +398,7 @@ private fun <T : Enum<T>> AdvInputRow(
             onValueChange = onValueChange,
             label = { Text(label) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f)
         )
@@ -412,10 +414,13 @@ private fun <T : Enum<T>> AdvInputRow(
                 value = unitLabel(selectedUnit),
                 onValueChange = {},
                 readOnly = true,
+                singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                modifier = Modifier.menuAnchor()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
             )
             ExposedDropdownMenu(
                 expanded = expanded,
@@ -427,7 +432,8 @@ private fun <T : Enum<T>> AdvInputRow(
                         onClick = {
                             onUnitSelected(unit)
                             expanded = false
-                        }
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                     )
                 }
             }

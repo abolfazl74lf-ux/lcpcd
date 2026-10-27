@@ -196,9 +196,30 @@ class MeasurementCanvasView @JvmOverloads constructor(
         isFilterBitmap = true
     }
 
+    /**
+     * Computes the scale ratio between the original Bitmap and the rendered Canvas image bounds
+     * (`bitmap.width.toFloat() / renderedImageWidth` assuming ContentScale.Fit).
+     */
+    fun getImageScaleRatio(): Float {
+        val bmp = backgroundImage ?: return 1f
+        val viewWidth = width.toFloat()
+        val viewHeight = height.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f) return 1f
+        val bmpWidth = bmp.width.toFloat()
+        val bmpHeight = bmp.height.toFloat()
+        val rotatedBmpWidth = if (imageRotation % 180f != 0f) bmpHeight else bmpWidth
+        val rotatedBmpHeight = if (imageRotation % 180f != 0f) bmpWidth else bmpHeight
+        if (rotatedBmpWidth <= 0f || rotatedBmpHeight <= 0f) return 1f
+
+        val fitScale = kotlin.math.min(viewWidth / rotatedBmpWidth, viewHeight / rotatedBmpHeight)
+        val renderedImageWidth = rotatedBmpWidth * fitScale
+        return if (renderedImageWidth > 0f) rotatedBmpWidth / renderedImageWidth else 1f
+    }
+
     private fun pixelDistanceToUnit(pixelDistance: Float): Float {
         return if (customPixelsPerUnit != null) {
-            pixelDistance / customPixelsPerUnit!!
+            val trueBitmapLength = pixelDistance * getImageScaleRatio()
+            trueBitmapLength / customPixelsPerUnit!!
         } else {
             val xdpi = resources.displayMetrics.xdpi
             (pixelDistance / xdpi) * 25.4f
@@ -207,8 +228,9 @@ class MeasurementCanvasView @JvmOverloads constructor(
 
     private fun pixelAreaToMm2(pixels: Int): Float {
         return if (customPixelsPerUnit != null) {
-            val sideMm = 1f / customPixelsPerUnit!!
-            pixels * (sideMm * sideMm)
+            val imageScaleRatio = getImageScaleRatio()
+            val sideUnit = imageScaleRatio / customPixelsPerUnit!!
+            pixels * (sideUnit * sideUnit)
         } else {
             val pixelWidthMm = 25.4f / resources.displayMetrics.xdpi
             val pixelHeightMm = 25.4f / resources.displayMetrics.ydpi
@@ -502,7 +524,8 @@ class MeasurementCanvasView @JvmOverloads constructor(
         
         val pixelArea: Float
         if (customPixelsPerUnit != null) {
-            val pixelSize = 1f / customPixelsPerUnit!!
+            val imageScaleRatio = getImageScaleRatio()
+            val pixelSize = imageScaleRatio / customPixelsPerUnit!!
             pixelArea = pixelSize * pixelSize
         } else {
             val pixelWidthMm = 25.4f / resources.displayMetrics.xdpi

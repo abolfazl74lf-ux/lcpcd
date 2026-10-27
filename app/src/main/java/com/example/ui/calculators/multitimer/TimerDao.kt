@@ -25,6 +25,12 @@ interface TimerDao {
     @Query("SELECT * FROM lab_timers WHERE id = :id")
     suspend fun getTimerById(id: Long): TimerEntity?
 
-    @Query("UPDATE lab_timers SET state = :state, remainingDurationMs = :remainingMs, targetEndTimeMs = :targetEndMs WHERE id = :id")
-    suspend fun updateTimerState(id: Long, state: TimerState, remainingMs: Long, targetEndMs: Long?)
+    @Query("UPDATE lab_timers SET state = :state, isRinging = :isRinging, remainingDurationMs = :remainingMs, targetEndTimeMs = :targetEndMs WHERE id = :id")
+    suspend fun updateTimerState(
+        id: Long,
+        state: TimerState,
+        remainingMs: Long,
+        targetEndMs: Long?,
+        isRinging: Boolean = false
+    )
 }

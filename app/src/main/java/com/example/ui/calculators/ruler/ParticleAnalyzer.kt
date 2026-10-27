@@ -1,6 +1,7 @@
 package com.example.ui.calculators.ruler
 
 import android.graphics.Bitmap
+import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -8,6 +9,7 @@ import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfInt
 import org.opencv.core.MatOfPoint
 import org.opencv.core.Point
 import org.opencv.core.Scalar
@@ -25,10 +27,12 @@ import kotlin.math.sqrt
  * @param x Centroid X coordinate in bitmap pixel space
  * @param y Centroid Y coordinate in bitmap pixel space
  * @param radiusPx Equivalent radius in bitmap pixels (`Equivalent Diameter / 2`)
- * @param diameterRealWorld Real-world Equivalent Diameter calculated from [pixelsPerUnit] (`2 * sqrt(Area / PI) / pixelsPerUnit`)
+ * @param diameterRealWorld Real-world Equivalent Diameter calculated from [pixelsPerUnit] (`2 * sqrt(Area_nm2 / PI)`)
  * @param isManual True if manually drawn via the Freehand Lasso tool or touch-placed by the user
  * @param areaPx Exact contour area in square pixels from `Imgproc.contourArea(contour)`
  * @param contourPoints Ordered irregular polygon outline vertices in bitmap pixel space
+ * @param circularity Shape circularity (`4 * PI * Area / Perimeter^2`)
+ * @param solidity Shape solidity (`Area / ConvexHullArea`)
  */
 data class ParticleRecord(
     val id: Int,
@@ -38,18 +42,22 @@ data class ParticleRecord(
     val diameterRealWorld: Float,
     val isManual: Boolean = false,
     val areaPx: Float = (PI * radiusPx * radiusPx).toFloat(),
-    val contourPoints: List<Offset> = emptyList()
+    val contourPoints: List<Offset> = emptyList(),
+    val circularity: Float = 1.0f,
+    val solidity: Float = 1.0f
 )
 
 /**
- * Parameters for the 5-step OpenCV CLAHE + Bilateral + Adaptive Threshold + Watershed nanoparticle pipeline.
+ * Parameters for the ImageJ-style "Binary -> Fill Holes -> Distance Transform Watershed -> Analyze Particles" pipeline.
  */
 data class ParticleDetectionParams(
     val minRadiusPx: Float = 4f,
     val maxRadiusPx: Float = 60f,
     val sensitivity: Float = 0.5f,           // 0.0 (strict/darker) to 1.0 (lenient/lighter)
-    val separationFactor: Float = 0.75f,     // Controls distance-transform foreground seed threshold for Watershed
-    val circularityThreshold: Float = 0.45f, // Retained for tuning UI compatibility
+    val separationFactor: Float = 0.55f,     // Cluster Separation slider (0.1f to 0.9f) for normalized Distance Transform threshold
+    val circularityThreshold: Float = 0.35f, // Minimum Circularity filter (4 * PI * Area / Perimeter^2)
+    val solidityThreshold: Float = 0.65f,    // Minimum Solidity filter (ContourArea / ConvexHullArea)
+    val exclusionZones: List<RectF> = emptyList(), // Exclusion zones (e.g., scale bar / metadata overlays) in bitmap coordinates
     val darknessThreshold: Int? = null,      // Maps to adaptive threshold C offset when adjusted in UI
     val claheClipLimit: Double = 2.0,
     val adaptiveBlockSize: Int = 35,
@@ -71,12 +79,12 @@ data class ParticleAnalysisSummary(
 )
 
 /**
- * Scientifically Accurate 5-Step OpenCV TEM/SEM Nanoparticle Analyzer:
- * 1. Preprocessing: Grayscale conversion, CLAHE local contrast enhancement, and Bilateral Filtering.
- * 2. Adaptive Thresholding: `Imgproc.adaptiveThreshold` (`ADAPTIVE_THRESH_GAUSSIAN_C`) for uneven illumination.
- * 3. Cluster Separation: Morphological opening, `Imgproc.distanceTransform`, and `Imgproc.watershed`.
- * 4. Accurate Measurement: `Imgproc.findContours` + `Imgproc.contourArea` -> Equivalent Diameter `2 * sqrt(Area / PI)`.
- * 5. Manual Freehand Lasso: Converts user-drawn closed loops to OpenCV `MatOfPoint` contours and computes Equivalent Diameter.
+ * ImageJ-Replicated OpenCV TEM/SEM Nanoparticle Analyzer:
+ * 1. Binarize & Fill Holes: Adaptive thresholding + `MORPH_CLOSE` + contour hole-filling to produce solid particle blobs.
+ * 2. ImageJ-Style Distance Transform & Local Maxima: `Imgproc.distanceTransform` -> `Core.normalize(0..1)` -> `Imgproc.threshold` tied to the Cluster Separation slider (`0.1f..0.9f`).
+ * 3. Connected Components (Labeling): 8-bit `peaks` -> `Imgproc.connectedComponents` -> shift labels by +1 (background = 1) and mark unknown border region (`mask - peaks`) as 0.
+ * 4. Watershed Separation: Convert to 3-channel BGR `Mat` (`CV_8UC3`) and run `Imgproc.watershed(colorImage, markers)` (borders become `-1`).
+ * 5. Particle Extraction: Extract single-particle masks for each label, run `Imgproc.findContours`, filter by Circularity, Solidity, and Exclusion Zones, and compute calibrated `Area_nm2` and `Diameter_nm`.
  */
 object ParticleAnalyzer {
 
@@ -197,11 +205,12 @@ object ParticleAnalyzer {
     }
 
     /**
-     * Executes the 5-step OpenCV TEM Nanoparticle Detection & Measurement Pipeline:
-     * 1. Preprocessing: Grayscale -> CLAHE -> Bilateral Filter
-     * 2. Adaptive Thresholding: `Imgproc.adaptiveThreshold` (`ADAPTIVE_THRESH_GAUSSIAN_C`)
-     * 3. Cluster Separation: Morphological Opening -> Sure Background (`dilate`) & Sure Foreground (`distanceTransform` + `threshold`) -> `Imgproc.watershed`
-     * 4. Equivalent Diameter Measurement: `Imgproc.findContours` -> `Imgproc.contourArea` -> `Diameter = 2 * sqrt(Area / PI)` + Irregular Contour Outline
+     * Executes the ImageJ-replicated "Binary -> Fill Holes -> Distance Transform Watershed -> Analyze Particles" pipeline:
+     * 1. Binarize & Fill Holes (`adaptiveThreshold` + `MORPH_CLOSE` + contour hole filling)
+     * 2. ImageJ-style Distance Transform & Local Maxima (`distanceTransform` -> `Core.normalize(0..1)` -> `threshold(clusterSeparationSliderValue)`)
+     * 3. Connected Components Labeling (`peaks` -> 8-bit -> `connectedComponents` -> background = 1, unknown = 0)
+     * 4. Watershed Separation (`watershed(colorImage, markers)`, setting boundaries between touching particles to `-1`)
+     * 5. Particle Extraction (single-particle mask -> `findContours` -> Circularity, Solidity, and Exclusion Zone filters -> `Area_nm2` & `Diameter_nm`)
      */
     suspend fun autoDetectParticles(
         bitmap: Bitmap,
@@ -217,18 +226,18 @@ object ParticleAnalyzer {
         val claheMat = Mat()
         val denoisedMat = Mat()
         val binaryMat = Mat()
-        val opening = Mat()
-        val sureBg = Mat()
-        val distTransform = Mat()
-        val sureFgFloat = Mat()
-        val sureFg = Mat()
+        val openedMask = Mat()
+        val mask = Mat()
+        val dist = Mat()
+        val peaks = Mat()
+        val peaks8U = Mat()
         val unknown = Mat()
         val markers = Mat()
-        val bgrMat = Mat()
+        val colorImage = Mat()
 
         try {
             // =========================================================================
-            // STEP 1: Preprocessing (Grayscale, CLAHE & Edge-Preserving Bilateral Filter)
+            // STEP 1: Binarize & Fill Holes
             // =========================================================================
             Utils.bitmapToMat(bitmap, srcMat)
             Imgproc.cvtColor(srcMat, grayMat, Imgproc.COLOR_RGBA2GRAY)
@@ -238,12 +247,8 @@ object ParticleAnalyzer {
                 tileGridSize = Size(8.0, 8.0)
             )
             clahe.apply(grayMat, claheMat)
-
             Imgproc.bilateralFilter(claheMat, denoisedMat, 9, 75.0, 75.0)
 
-            // =========================================================================
-            // STEP 2: Adaptive Thresholding (ADAPTIVE_THRESH_GAUSSIAN_C)
-            // =========================================================================
             // Ensure blockSize is odd and large enough to span across nanoparticles
             val dynamicBlock = max(params.adaptiveBlockSize, (params.maxRadiusPx.toInt() * 2) + 1)
             val blockSize = if (dynamicBlock % 2 == 1) dynamicBlock else dynamicBlock + 1
@@ -266,70 +271,77 @@ object ParticleAnalyzer {
                 effectiveC
             )
 
-            // =========================================================================
-            // STEP 3: Cluster Separation (Morphological Opening + Distance Transform + Watershed)
-            // =========================================================================
             val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0))
-            Imgproc.morphologyEx(binaryMat, opening, Imgproc.MORPH_OPEN, kernel, Point(-1.0, -1.0), 1)
+            // Remove isolated 1-2px background noise specks first
+            Imgproc.morphologyEx(binaryMat, openedMask, Imgproc.MORPH_OPEN, kernel, Point(-1.0, -1.0), 1)
+            // Morphological closing + contour fill to eliminate internal holes inside particles (solid blobs)
+            Imgproc.morphologyEx(openedMask, mask, Imgproc.MORPH_CLOSE, kernel, Point(-1.0, -1.0), 1)
 
-            // Sure background area via dilation
-            Imgproc.dilate(opening, sureBg, kernel, Point(-1.0, -1.0), 3)
+            val holeContours = ArrayList<MatOfPoint>()
+            val holeHierarchy = Mat()
+            Imgproc.findContours(mask, holeContours, holeHierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+            if (holeContours.isNotEmpty()) {
+                Imgproc.drawContours(mask, holeContours, -1, Scalar(255.0), Imgproc.FILLED)
+            }
+            holeHierarchy.release()
 
-            // Sure foreground area via Euclidean Distance Transform and thresholding
-            Imgproc.distanceTransform(opening, distTransform, Imgproc.DIST_L2, 5)
-            val maxDistVal = Core.minMaxLoc(distTransform).maxVal
-            val distThresholdFactor = params.separationFactor.coerceIn(0.45f, 0.85f).toDouble()
-            Imgproc.threshold(
-                distTransform,
-                sureFgFloat,
-                distThresholdFactor * maxDistVal,
-                255.0,
-                Imgproc.THRESH_BINARY
-            )
-            sureFgFloat.convertTo(sureFg, CvType.CV_8U)
+            // =========================================================================
+            // STEP 2: ImageJ-style Distance Transform & Local Maxima (The Core Fix)
+            // =========================================================================
+            Imgproc.distanceTransform(mask, dist, Imgproc.DIST_L2, 5)
+            Core.normalize(dist, dist, 0.0, 1.0, Core.NORM_MINMAX)
 
-            // Unknown boundary region = sureBg - sureFg
-            Core.subtract(sureBg, sureFg, unknown)
+            val clusterSeparationSliderValue = params.separationFactor.coerceIn(0.1f, 0.9f).toDouble()
+            Imgproc.threshold(dist, peaks, clusterSeparationSliderValue, 1.0, Imgproc.THRESH_BINARY)
 
-            // Marker labelling via Connected Components
-            val numLabels = Imgproc.connectedComponents(sureFg, markers)
+            // =========================================================================
+            // STEP 3: Connected Components (Labeling)
+            // =========================================================================
+            peaks.convertTo(peaks8U, CvType.CV_8U, 255.0)
+            val numLabels = Imgproc.connectedComponents(peaks8U, markers)
 
-            // Add 1 to all labels so sure background is 1 instead of 0, and mark unknown foreground region as 0
+            // Unknown region = border/interior of initial mask minus the peaks
+            Core.subtract(mask, peaks8U, unknown)
+
             val rows = markers.rows()
             val cols = markers.cols()
             val markerData = markers.intData
             val unknownData = unknown.byteData
-            val openingData = opening.byteData
             for (i in 0 until rows * cols) {
+                // Add 1 to all labels so sure background is 1
                 markerData[i] = markerData[i] + 1
-                // Pixels in unknown that belong to the foreground mask (opening) are flooded by watershed (0);
-                // dilated halo pixels outside opening stay sure background (1) to prevent radius inflation.
-                if ((unknownData[i].toInt() and 0xFF) == 255 && (openingData[i].toInt() and 0xFF) != 0) {
+                // Set the unknown region (mask minus peaks) to 0 so Watershed floods it
+                if ((unknownData[i].toInt() and 0xFF) == 255) {
                     markerData[i] = 0
                 }
             }
 
-            // Apply Watershed on 3-channel image
-            Imgproc.cvtColor(denoisedMat, bgrMat, Imgproc.COLOR_GRAY2BGR)
-            Imgproc.watershed(bgrMat, markers)
+            // =========================================================================
+            // STEP 4: Watershed Separation
+            // =========================================================================
+            // Imgproc.watershed requires an 8-bit 3-channel (CV_8UC3) color image
+            Imgproc.cvtColor(denoisedMat, colorImage, Imgproc.COLOR_GRAY2BGR)
+            Imgproc.watershed(colorImage, markers)
 
             // =========================================================================
-            // STEP 4: Accurate Measurement (Contour Extraction & Equivalent Diameter)
+            // STEP 5: Particle Extraction, Shape Filters (Circularity & Solidity) & Exclusion Zones
             // =========================================================================
             val minAreaPx = PI * params.minRadiusPx * params.minRadiusPx
             val maxAreaPx = PI * params.maxRadiusPx * params.maxRadiusPx * 2.5
+            val minCircularity = (params.circularityThreshold.coerceIn(0.1f, 0.95f) * 0.65f).toDouble()
+            val minSolidity = params.solidityThreshold.coerceIn(0.3f, 0.95f).toDouble()
 
             val detectedParticles = ArrayList<ParticleRecord>()
             var nextId = 1
 
-            // Each watershed label >= 2 corresponds to an individual segmented nanoparticle
-            val regionMask = Mat(rows, cols, CvType.CV_8UC1)
+            val singleParticleMask = Mat(rows, cols, CvType.CV_8UC1)
             val hierarchy = Mat()
             val contours = ArrayList<MatOfPoint>()
+            val hullIndices = MatOfInt()
 
+            // Loop through unique labels in markers (excluding background 1 and watershed borders -1)
             for (label in 2..numLabels) {
-                // Build binary mask for this watershed particle label
-                val maskBytes = regionMask.byteData
+                val maskBytes = singleParticleMask.byteData
                 var pixelCount = 0
                 for (i in 0 until rows * cols) {
                     if (markerData[i] == label) {
@@ -342,7 +354,7 @@ object ParticleAnalyzer {
                 if (pixelCount < minAreaPx * 0.5) continue
 
                 Imgproc.findContours(
-                    regionMask,
+                    singleParticleMask,
                     contours,
                     hierarchy,
                     Imgproc.RETR_EXTERNAL,
@@ -353,21 +365,60 @@ object ParticleAnalyzer {
                 val contourAreaPx = max(Imgproc.contourArea(bestContour), pixelCount.toDouble())
                 if (contourAreaPx < minAreaPx || contourAreaPx > maxAreaPx) continue
 
-                // Equivalent Diameter: Diameter = 2 * sqrt(Area / PI)
+                // Equivalent Diameter in Bitmap Pixels: Diameter_px = 2 * sqrt(contourArea / PI)
                 val equivalentDiameterPx = (2.0 * sqrt(contourAreaPx / PI)).toFloat()
                 val equivalentRadiusPx = equivalentDiameterPx / 2.0f
                 if (equivalentRadiusPx < params.minRadiusPx || equivalentRadiusPx > params.maxRadiusPx * 1.4f) {
                     continue
                 }
 
-                val diameterRealWorld = equivalentDiameterPx / pixelsPerUnit
+                // Shape-Based Filter 1: Circularity = 4 * PI * Area / Perimeter^2
+                val perimeter = Imgproc.arcLength(bestContour, true)
+                val circularity = if (perimeter > 0.0) {
+                    ((4.0 * PI * contourAreaPx) / (perimeter * perimeter)).coerceIn(0.0, 1.0)
+                } else {
+                    0.0
+                }
+                if (circularity < minCircularity) continue
+
+                // Shape-Based Filter 2: Solidity = ContourArea / ConvexHullArea
+                Imgproc.convexHull(bestContour, hullIndices)
+                val contourPts = bestContour.toList()
+                val hullPts = hullIndices.toList().mapNotNull { contourPts.getOrNull(it) }
+                val hullArea = if (hullPts.size >= 3) {
+                    max(Imgproc.contourArea(MatOfPoint(*hullPts.toTypedArray())), contourAreaPx)
+                } else {
+                    contourAreaPx
+                }
+                val solidity = if (hullArea > 0.0) (contourAreaPx / hullArea).coerceIn(0.0, 1.0) else 1.0
+                if (solidity < minSolidity) continue
 
                 // Calculate exact contour centroid via spatial moments
                 val m = Imgproc.moments(bestContour)
-                val cx = if (m.m00 > 1e-3) (m.m10 / m.m00).toFloat() else bestContour.toList().map { it.x }.average().toFloat()
-                val cy = if (m.m00 > 1e-3) (m.m01 / m.m00).toFloat() else bestContour.toList().map { it.y }.average().toFloat()
+                val cx = if (m.m00 > 1e-3) (m.m10 / m.m00).toFloat() else contourPts.map { it.x }.average().toFloat()
+                val cy = if (m.m00 > 1e-3) (m.m01 / m.m00).toFloat() else contourPts.map { it.y }.average().toFloat()
 
-                val outlineOffsets = bestContour.toList().map { pt ->
+                // Exclusion Zones Filter: Reject particles whose centroid or bounding box falls in an excluded region
+                val bbox = Imgproc.boundingRect(bestContour)
+                val particleRect = RectF(
+                    bbox.x.toFloat(),
+                    bbox.y.toFloat(),
+                    (bbox.x + bbox.width).toFloat(),
+                    (bbox.y + bbox.height).toFloat()
+                )
+                val isExcluded = params.exclusionZones.any { zone ->
+                    zone.contains(cx, cy) || RectF.intersects(zone, particleRect)
+                }
+                if (isExcluded) continue
+
+                // Real-world conversion using Bitmap-calibrated pxPerNm:
+                // Area_nm2 = contourArea / (pxPerNm * pxPerNm)
+                // Diameter_nm = 2 * sqrt(Area_nm2 / PI)
+                val pxPerNm = pixelsPerUnit.toDouble()
+                val areaNm2 = contourAreaPx / (pxPerNm * pxPerNm)
+                val diameterNm = (2.0 * sqrt(areaNm2 / PI)).toFloat()
+
+                val outlineOffsets = contourPts.map { pt ->
                     Offset(pt.x.toFloat(), pt.y.toFloat())
                 }
 
@@ -377,15 +428,17 @@ object ParticleAnalyzer {
                         x = cx,
                         y = cy,
                         radiusPx = equivalentRadiusPx,
-                        diameterRealWorld = diameterRealWorld,
+                        diameterRealWorld = diameterNm,
                         isManual = false,
                         areaPx = contourAreaPx.toFloat(),
-                        contourPoints = outlineOffsets
+                        contourPoints = outlineOffsets,
+                        circularity = circularity.toFloat(),
+                        solidity = solidity.toFloat()
                     )
                 )
             }
 
-            regionMask.release()
+            singleParticleMask.release()
             hierarchy.release()
             kernel.release()
 
@@ -396,14 +449,14 @@ object ParticleAnalyzer {
             claheMat.release()
             denoisedMat.release()
             binaryMat.release()
-            opening.release()
-            sureBg.release()
-            distTransform.release()
-            sureFgFloat.release()
-            sureFg.release()
+            openedMask.release()
+            mask.release()
+            dist.release()
+            peaks.release()
+            peaks8U.release()
             unknown.release()
             markers.release()
-            bgrMat.release()
+            colorImage.release()
         }
     }
 
@@ -411,7 +464,8 @@ object ParticleAnalyzer {
      * STEP 5: Manual Freehand Lasso Tool Converter.
      * Converts a user-drawn closed freehand path (in bitmap coordinates) into an OpenCV `MatOfPoint` contour,
      * calculates its exact pixel area via `Imgproc.contourArea(contour)`, and computes its Equivalent Diameter:
-     * `Diameter = 2 * sqrt(Area / PI)`.
+     * `Area_nm2 = contourArea / (pxPerNm * pxPerNm)`
+     * `Diameter_nm = 2 * sqrt(Area_nm2 / PI)`.
      */
     fun createParticleFromLasso(
         lassoBitmapPoints: List<Offset>,
@@ -422,12 +476,15 @@ object ParticleAnalyzer {
 
         val cvPoints = lassoBitmapPoints.map { Point(it.x.toDouble(), it.y.toDouble()) }
         val contour = MatOfPoint(*cvPoints.toTypedArray())
-        val areaPx = Imgproc.contourArea(contour)
-        if (areaPx < 4.0) return null
+        val contourArea = Imgproc.contourArea(contour)
+        if (contourArea < 4.0) return null
 
-        val equivalentDiameterPx = (2.0 * sqrt(areaPx / PI)).toFloat()
+        val equivalentDiameterPx = (2.0 * sqrt(contourArea / PI)).toFloat()
         val equivalentRadiusPx = equivalentDiameterPx / 2.0f
-        val diameterRealWorld = equivalentDiameterPx / pixelsPerUnit
+
+        val pxPerNm = pixelsPerUnit.toDouble()
+        val areaNm2 = contourArea / (pxPerNm * pxPerNm)
+        val diameterNm = (2.0 * sqrt(areaNm2 / PI)).toFloat()
 
         val moments = Imgproc.moments(contour)
         val cx = if (moments.m00 > 1e-3) {
@@ -446,9 +503,9 @@ object ParticleAnalyzer {
             x = cx,
             y = cy,
             radiusPx = equivalentRadiusPx,
-            diameterRealWorld = diameterRealWorld,
+            diameterRealWorld = diameterNm,
             isManual = true,
-            areaPx = areaPx.toFloat(),
+            areaPx = contourArea.toFloat(),
             contourPoints = lassoBitmapPoints.toList()
         )
     }

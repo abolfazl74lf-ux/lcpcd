@@ -628,6 +628,127 @@ fun PhStripScreen(
                             }
                         }
 
+                        // Closest Calibration References Card (Strict Adjacent Neighbor Interpolation: Ref1 & Ref2)
+                        val currentResult = predictionResult
+                        if (currentResult != null && currentResult.ref1 != null) {
+                            val ref1 = currentResult.ref1
+                            val ref2 = currentResult.ref2
+                            val ref1Point = activeProfile.calibrationPoints.find {
+                                kotlin.math.abs(it.phValue.toDouble() - ref1.phValue) < 0.01
+                            }
+                            val ref2Point = ref2?.let { r2 ->
+                                activeProfile.calibrationPoints.find {
+                                    kotlin.math.abs(it.phValue.toDouble() - r2.phValue) < 0.01
+                                }
+                            }
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                border = BorderStroke(1.dp, PrimaryPurple.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("closest_calibration_references_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = "Closest Calibration References",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryPurple
+                                            )
+                                            Text(
+                                                text = "Strict Adjacent Neighbor Interpolation (Bounded k=2 IDW)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = PrimaryPurple.copy(alpha = 0.12f)
+                                        ) {
+                                            Text(
+                                                text = "k=2 Bounded",
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryPurple
+                                            )
+                                        }
+                                    }
+
+                                    // Ref1 Row (Absolute Closest Match)
+                                    CalibrationRefMatchRow(
+                                        label = "Ref1 (Closest Match)",
+                                        phValue = ref1.phValue,
+                                        deltaE = ref1.distance,
+                                        weightPercent = currentResult.weight1 * 100.0,
+                                        point = ref1Point,
+                                        isPrimary = true
+                                    )
+
+                                    // Ref2 Row (Closest Strictly Adjacent Match)
+                                    if (ref2 != null) {
+                                        CalibrationRefMatchRow(
+                                            label = "Ref2 (Closest Adjacent pH)",
+                                            phValue = ref2.phValue,
+                                            deltaE = ref2.distance,
+                                            weightPercent = currentResult.weight2 * 100.0,
+                                            point = ref2Point,
+                                            isPrimary = false
+                                        )
+                                    }
+
+                                    // Bounded IDW Formula Breakdown
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = BackgroundLight,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        val formulaText = if (ref2 != null && ref1.distance > 1e-9) {
+                                            val w1 = 1.0 / ref1.distance
+                                            val w2 = 1.0 / ref2.distance
+                                            String.format(
+                                                Locale.US,
+                                                "IDW: w1=%.3f (pH %.1f), w2=%.3f (pH %.1f) → pH %.2f",
+                                                w1,
+                                                ref1.phValue,
+                                                w2,
+                                                ref2.phValue,
+                                                currentResult.predictedPh
+                                            )
+                                        } else {
+                                            String.format(
+                                                Locale.US,
+                                                "Exact/Single Match: Ref1 pH %.1f → pH %.2f",
+                                                ref1.phValue,
+                                                currentResult.predictedPh
+                                            )
+                                        }
+                                        Text(
+                                            text = formulaText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = TextDark,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // Saved Measurements Log for Active Profile
                         if (activeProfile.savedMeasurements.isNotEmpty()) {
                             Card(
@@ -750,7 +871,7 @@ fun PhStripScreen(
                                     text = if (activeProfile.calibrationPoints.isEmpty()) {
                                         "Calibrate Profile First (0 pts)"
                                     } else {
-                                        "Analyze pH (${activeProfile.calibrationPoints.size} Ref Points)"
+                                        "Analyze pH (Adjacent IDW)"
                                     },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
@@ -794,7 +915,7 @@ fun PhStripScreen(
                                                 color = PrimaryPurple
                                             )
                                             Text(
-                                                text = "Place 4 pad ROIs and tap Analyze pH",
+                                                text = "Place 4 pad ROIs and tap Analyze pH (Adjacent IDW)",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -863,6 +984,33 @@ fun PhStripScreen(
                                                         }
                                                     }
                                                 }
+                                            }
+                                            val r1 = result.ref1
+                                            val r2 = result.ref2
+                                            if (r1 != null) {
+                                                val refsSummary = if (r2 != null) {
+                                                    String.format(
+                                                        Locale.US,
+                                                        "Ref1: pH %.1f (ΔE %.1f) • Ref2: pH %.1f (ΔE %.1f)",
+                                                        r1.phValue,
+                                                        r1.distance,
+                                                        r2.phValue,
+                                                        r2.distance
+                                                    )
+                                                } else {
+                                                    String.format(
+                                                        Locale.US,
+                                                        "Ref1: pH %.1f (ΔE %.1f)",
+                                                        r1.phValue,
+                                                        r1.distance
+                                                    )
+                                                }
+                                                Text(
+                                                    text = refsSummary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                         }
 
@@ -1193,3 +1341,95 @@ private fun PhStripProfileCard(
         }
     }
 }
+
+@Composable
+private fun CalibrationRefMatchRow(
+    label: String,
+    phValue: Double,
+    deltaE: Double,
+    weightPercent: Double,
+    point: CalibrationPoint?,
+    isPrimary: Boolean
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (isPrimary) PrimaryPurple.copy(alpha = 0.08f) else BackgroundLight,
+        border = BorderStroke(
+            width = if (isPrimary) 1.dp else 0.5.dp,
+            color = if (isPrimary) PrimaryPurple.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isPrimary) PrimaryPurple else TextDark
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = PrimaryPurple.copy(alpha = 0.15f)
+                    ) {
+                        Text(
+                            text = "pH ${String.format(Locale.US, "%.1f", phValue)}",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryPurple
+                        )
+                    }
+                }
+                if (point != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Pads:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        listOf(point.r0, point.r1, point.r2, point.r3).forEach { swatch ->
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(swatch)
+                                    .border(0.5.dp, Color.Black.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = String.format(Locale.US, "ΔE = %.2f", deltaE),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = TextDark
+                )
+                Text(
+                    text = String.format(Locale.US, "Weight: %.1f%%", weightPercent),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = PrimaryPurple
+                )
+            }
+        }
+    }
+}
+

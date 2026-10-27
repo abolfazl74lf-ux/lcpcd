@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Emergency First-Aid SOS FAB & Modal - LabCalc Pro</title>
+    <style>
+        :root {
+            --bg-dark: #0F172A;
+            --bg-card: #1E293B;
+            --text-primary: #F8FAFC;
+            --text-secondary: #94A3B8;
+            --emergency-red: #EF4444;
+            --emergency-crimson: #B91C1C;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            min-height: 100vh;
+            padding: 24px;
+        }
+
+        .demo-canvas {
+            max-width: 600px;
+            margin: 0 auto;
+            text-align: center;
+            padding-top: 40px;
+        }
+
+        .demo-title {
+            font-size: 22px;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .demo-subtitle {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 24px;
+        }
+
+        /* =========================================================
+           FLOATING ACTION BUTTONS (FABS) - BASELINE & SIZE ALIGNED
+           ========================================================= */
+        .emergency-sos-fab-container {
+            position: fixed;
+            bottom: 24px;
+            bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+            left: 20px;
+            z-index: 999;
+            width: 56px;
+            height: 56px;
+            margin: 0;
+            padding: 0;
+            transform: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .menu-fab-container {
+            position: fixed;
+            bottom: 24px;
+            bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+            right: 20px;
+            z-index: 999;
+            width: 56px;
+            height: 56px;
+            margin: 0;
+            padding: 0;
+            transform: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Subtle pulsing red glow ring behind the Left FAB without inflating the 56px bounding box */
+        .emergency-sos-fab-glow {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: rgba(239, 68, 68, 0.45);
+            animation: emergencyGlowPulse 2.2s infinite ease-in-out;
+            pointer-events: none;
+        }
+
+        /* Left Red Emergency FAB: 56px x 56px Circular */
+        .emergency-sos-fab {
+            position: relative;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            border: 1.5px solid rgba(255, 255, 255, 0.35);
+            color: #FFFFFF;
+            box-shadow: 0 4px 15px rgba(239, 68, 68, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            outline: none;
+            touch-action: manipulation;
+            transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .emergency-sos-fab:hover {
+            transform: scale(1.06);
+            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.65), 0 3px 8px rgba(0, 0, 0, 0.4);
+        }
+
+        .emergency-sos-fab:active {
+            transform: scale(0.94);
+            box-shadow: 0 2px 8px rgba(239, 68, 68, 0.5);
+        }
+
+        .emergency-sos-fab svg {
+            width: 26px;
+            height: 26px;
+            fill: #FFFFFF;
+            filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3));
+        }
+
+        /* Right Blue Menu/List FAB: 56px x 56px Circular */
+        .menu-fab {
+            position: relative;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #3B82F6, #1D4ED8);
+            border: 1.5px solid rgba(255, 255, 255, 0.35);
+            color: #FFFFFF;
+            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            outline: none;
+            touch-action: manipulation;
+            transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .menu-fab:hover {
+            transform: scale(1.06);
+            box-shadow: 0 6px 20px rgba(59, 130, 246, 0.65), 0 3px 8px rgba(0, 0, 0, 0.4);
+        }
+
+        .menu-fab:active {
+            transform: scale(0.94);
+            box-shadow: 0 2px 8px rgba(59, 130, 246, 0.5);
+        }
+
+        .menu-fab svg {
+            width: 24px;
+            height: 24px;
+            fill: #FFFFFF;
+            filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3));
+        }
+
+        @keyframes emergencyGlowPulse {
+            0%, 100% {
+                transform: scale(0.95);
+                opacity: 0.3;
+            }
+            50% {
+                transform: scale(1.18);
+                opacity: 0.75;
+            }
+        }
+
+        /* =========================================================
+           FULL-SCREEN / BOTTOM-SHEET EMERGENCY FIRST-AID MODAL
+           ========================================================= */
+        .emergency-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            z-index: 1000;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.22s ease;
+        }
+
+        .emergency-modal-backdrop.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .emergency-bottom-sheet {
+            background: #1E293B;
+            border-top-left-radius: 24px;
+            border-top-right-radius: 24px;
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            border-bottom: none;
+            width: 100%;
+            max-width: 600px;
+            max-height: 85vh;
+            overflow-y: auto;
+            padding: 20px;
+            box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.6);
+            transform: translateY(100%);
+            transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .emergency-modal-backdrop.active .emergency-bottom-sheet {
+            transform: translateY(0);
+        }
+
+        .emergency-sheet-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(71, 85, 105, 0.5);
+        }
+
+        .emergency-title-box {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .emergency-badge {
+            background: #EF4444;
+            color: #FFFFFF;
+            font-size: 11px;
+            font-weight: 800;
+            padding: 4px 8px;
+            border-radius: 6px;
+            letter-spacing: 0.5px;
+        }
+
+        .emergency-sheet-title {
+            font-size: 18px;
+            font-weight: 800;
+            color: #F8FAFC;
+        }
+
+        .close-modal-btn {
+            background: rgba(51, 65, 85, 0.6);
+            border: none;
+            color: #94A3B8;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .close-modal-btn:hover {
+            background: #EF4444;
+            color: #FFFFFF;
+        }
+
+        /* Speed Dial Contacts */
+        .emergency-speed-dial {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .speed-dial-btn {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(185, 28, 28, 0.3));
+            border: 1px solid #EF4444;
+            border-radius: 12px;
+            padding: 10px 12px;
+            color: #F8FAFC;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 0.15s ease, background 0.15s ease;
+        }
+
+        .speed-dial-btn:active {
+            transform: scale(0.97);
+        }
+
+        /* Protocol Cards */
+        .emergency-protocol-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .protocol-card {
+            background: rgba(30, 41, 59, 0.7);
+            border: 1px solid rgba(71, 85, 105, 0.5);
+            border-radius: 12px;
+            padding: 12px 14px;
+            transition: border-color 0.2s ease;
+        }
+
+        .protocol-card:hover {
+            border-color: #EF4444;
+        }
+
+        .protocol-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+
+        .protocol-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: #FCA5A5;
+        }
+
+        .protocol-badge {
+            font-size: 10px;
+            background: rgba(239, 68, 68, 0.2);
+            color: #F87171;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: 600;
+        }
+
+        .protocol-steps {
+            font-size: 12px;
+            color: #CBD5E1;
+            line-height: 1.5;
+            padding-left: 18px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="demo-canvas">
+        <h1 class="demo-title">LabCalc Pro Dashboard</h1>
+        <p class="demo-subtitle">Notice the clean top layout without redundant banners. The Emergency SOS FAB is anchored on the bottom-left with zero latency.</p>
+    </div>
+
+    <!-- =========================================================
+         DEDICATED EMERGENCY FLOATING ACTION BUTTON (SOS FAB - LEFT)
+         ========================================================= -->
+    <div class="emergency-sos-fab-container" id="emergency_sos_fab_container">
+        <!-- Animated glow ring -->
+        <div class="emergency-sos-fab-glow"></div>
+
+        <!-- 56px Circular Medical Red FAB -->
+        <button 
+            type="button" 
+            class="emergency-sos-fab" 
+            id="emergency_sos_fab" 
+            aria-label="Emergency First-Aid SOS (1-Tap)"
+            title="Instant Emergency First-Aid Protocols"
+        >
+            <svg viewBox="0 0 24 24">
+                <!-- Clean medical cross icon -->
+                <path d="M19 10.5h-5.5V5c0-.55-.45-1-1-1h-1c-.55 0-1 .45-1 1v5.5H5c-.55 0-1 .45-1 1v1c0 .55.45 1 1 1h5.5V19c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-5.5H19c.55 0 1-.45 1-1v-1c0-.55-.45-1-1-1z"/>
+            </svg>
+        </button>
+    </div>
+
+    <!-- =========================================================
+         MENU / LAB TASKS FLOATING ACTION BUTTON (MENU FAB - RIGHT)
+         ========================================================= -->
+    <div class="menu-fab-container" id="menu_fab_container">
+        <!-- 56px Circular Blue Menu FAB (Exact same baseline as Left FAB) -->
+        <button 
+            type="button" 
+            class="menu-fab" 
+            id="menu_fab" 
+            aria-label="Toggle Lab Tasks & Tools"
+            title="Lab Tasks & Shortcuts"
+        >
+            <svg viewBox="0 0 24 24">
+                <!-- Clean list / menu icon -->
+                <path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/>
+            </svg>
+        </button>
+    </div>
+
+    <!-- =========================================================
+         FULL-SCREEN / BOTTOM-SHEET EMERGENCY FIRST-AID MODAL
+         ========================================================= -->
+    <div class="emergency-modal-backdrop" id="emergency_modal_backdrop">
+        <div class="emergency-bottom-sheet" id="emergency_bottom_sheet" role="dialog" aria-modal="true">
+            <div class="emergency-sheet-header">
+                <div class="emergency-title-box">
+                    <span class="emergency-badge">SOS</span>
+                    <h2 class="emergency-sheet-title">Emergency First-Aid & Protocols</h2>
+                </div>
+                <button type="button" class="close-modal-btn" id="close_emergency_modal" aria-label="Close">&times;</button>
+            </div>
+
+            <!-- Instant Emergency Contacts -->
+            <div class="emergency-speed-dial">
+                <a href="tel:911" class="speed-dial-btn">
+                    <span>🚨</span>
+                    <div>
+                        <div>Emergency 911</div>
+                        <div style="font-size: 10px; color: #FCA5A5; font-weight: normal;">Police / Fire / EMS</div>
+                    </div>
+                </a>
+                <a href="tel:18002221222" class="speed-dial-btn">
+                    <span>🧪</span>
+                    <div>
+                        <div>Poison Control</div>
+                        <div style="font-size: 10px; color: #FCA5A5; font-weight: normal;">1-800-222-1222</div>
+                    </div>
+                </a>
+            </div>
+
+            <!-- Critical First-Aid Protocols -->
+            <div class="emergency-protocol-list">
+                <!-- HF Acid -->
+                <div class="protocol-card">
+                    <div class="protocol-header">
+                        <span class="protocol-name">⚠️ Hydrofluoric Acid (HF) Exposure</span>
+                        <span class="protocol-badge">EXTREME HAZARD</span>
+                    </div>
+                    <ol class="protocol-steps">
+                        <li>Rinse affected skin with cold tap water for 1 to 2 minutes.</li>
+                        <li>Immediately massage <strong>2.5% Calcium Gluconate gel</strong> into the affected area with clean gloved hands.</li>
+                        <li>Reapply gel continuously until medical emergency personnel arrive.</li>
+                    </ol>
+                </div>
+
+                <!-- Chemical Splash & Eyewash -->
+                <div class="protocol-card">
+                    <div class="protocol-header">
+                        <span class="protocol-name">👁️ Eye Wash & Chemical Splash</span>
+                        <span class="protocol-badge">15 MIN MINIMUM</span>
+                    </div>
+                    <ol class="protocol-steps">
+                        <li>Immediately hold eyelids wide open and flush with eyewash stream for at least <strong>15 continuous minutes</strong>.</li>
+                        <li>Remove contact lenses during flushing if safely possible.</li>
+                        <li>Do not apply neutralizing chemical agents to eyes. Seek urgent medical transport.</li>
+                    </ol>
+                </div>
+
+                <!-- Toxic Gas Inhalation -->
+                <div class="protocol-card">
+                    <div class="protocol-header">
+                        <span class="protocol-name">💨 Toxic Gas / Vapor Inhalation</span>
+                        <span class="protocol-badge">EVACUATION</span>
+                    </div>
+                    <ol class="protocol-steps">
+                        <li>Evacuate victim immediately to fresh air (upwind).</li>
+                        <li>Loosen restrictive collar, belt, and clothing.</li>
+                        <li>If breathing ceases, administer artificial respiration (CPR) and 100% oxygen if trained. Call 911 immediately.</li>
+                    </ol>
+                </div>
+
+                <!-- Thermal & Chemical Burns -->
+                <div class="protocol-card">
+                    <div class="protocol-header">
+                        <span class="protocol-name">🔥 Thermal & Cryogenic Burns</span>
+                        <span class="protocol-badge">COOL WATER</span>
+                    </div>
+                    <ol class="protocol-steps">
+                        <li>Immerse or flush affected skin in cool, clean water for 10-15 minutes (do not use ice).</li>
+                        <li>Gently cover with sterile dry non-adherent dressing.</li>
+                        <li>Do not pop blisters or apply ointments before medical evaluation.</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            'use strict';
+
+            const fab = document.getElementById('emergency_sos_fab');
+            const backdrop = document.getElementById('emergency_modal_backdrop');
+            const closeBtn = document.getElementById('close_emergency_modal');
+            const sheet = document.getElementById('emergency_bottom_sheet');
+
+            function openEmergencyModal() {
+                backdrop.classList.add('active');
+                document.body.style.overflow = 'hidden';
+            }
+
+            function closeEmergencyModal() {
+                backdrop.classList.remove('active');
+                document.body.style.overflow = '';
+            }
+
+            // Rapid 1-Tap Trigger (0 Latency)
+            fab.addEventListener('click', (e) => {
+                e.preventDefault();
+                openEmergencyModal();
+            });
+
+            closeBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                closeEmergencyModal();
+            });
+
+            // Close when clicking backdrop outside sheet
+            backdrop.addEventListener('click', (e) => {
+                if (e.target === backdrop) {
+                    closeEmergencyModal();
+                }
+            });
+
+            // Keyboard Escape key
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && backdrop.classList.contains('active')) {
+                    closeEmergencyModal();
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

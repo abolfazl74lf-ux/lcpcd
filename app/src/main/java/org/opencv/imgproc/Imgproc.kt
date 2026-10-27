@@ -2,8 +2,12 @@ package org.opencv.imgproc
 
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfInt
 import org.opencv.core.MatOfPoint
+import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
+import org.opencv.core.Rect
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import java.util.ArrayDeque
 import java.util.PriorityQueue
@@ -168,6 +172,7 @@ object Imgproc {
     const val RETR_LIST = 1
     const val CHAIN_APPROX_NONE = 1
     const val CHAIN_APPROX_SIMPLE = 2
+    const val FILLED = -1
 
     @JvmStatic
     fun cvtColor(src: Mat, dst: Mat, code: Int) {
@@ -658,17 +663,36 @@ object Imgproc {
             val outF = dst.floatData
             val mv = maxval.toFloat()
 
-            // Identify local maxima peaks in the Euclidean distance transform map
-            data class DistPeak(val x: Int, val y: Int, val r: Float)
+            // Determine whether src is normalized to [0, 1] (via Core.normalize) or in raw pixel distance units
+            var maxInVal = 0f
+            for (v in inF) if (v > maxInVal) maxInVal = v
+            val isNormalized01 = maxInVal in 0.001f..1.05f
+            val pxScale = if (isNormalized01 && src.normScale > 1f) src.normScale else if (isNormalized01) 20f else 1f
+
+            // Map slider value (0.1..0.9) to normalized threshold and minimum peak separation factor
+            val normSlider = if (isNormalized01) {
+                thresh.toFloat().coerceIn(0.1f, 0.9f)
+            } else {
+                (if (maxInVal > 0f) (thresh.toFloat() / maxInVal) else 0.5f).coerceIn(0.1f, 0.9f)
+            }
+
+            // Identify local maxima peaks in the Euclidean Distance Map (ImageJ EDM Find Maxima)
+            data class DistPeak(val x: Int, val y: Int, val rPx: Float, val normVal: Float)
             val candidates = ArrayList<DistPeak>()
-            val minPeakR = 3.5f
+            val minPeakRadiusPx = 3.5f
+            // Allow smaller isolated particles while respecting higher slider thresholds for cluster separation
+            val minNormPeak = (normSlider * 0.45f).coerceIn(0.08f, 0.65f)
 
             for (y in 2 until rows - 2) {
                 val rowOff = y * cols
                 for (x in 2 until cols - 2) {
-                    val r = inF[rowOff + x]
-                    if (r < minPeakR) continue
-                    val w = max(2, (r * 0.35f).toInt())
+                    val v = inF[rowOff + x]
+                    if (v <= 0f) continue
+                    val rPx = v * pxScale
+                    val normV = if (isNormalized01) v else (if (maxInVal > 0f) v / maxInVal else 0f)
+                    if (rPx < minPeakRadiusPx || normV < minNormPeak) continue
+
+                    val w = max(2, (rPx * 0.35f).toInt())
                     var isMax = true
                     search@ for (wy in -w..w) {
                         val ny = y + wy
@@ -678,25 +702,28 @@ object Imgproc {
                             val nx = x + wx
                             if (nx !in 0 until cols || (wx == 0 && wy == 0)) continue
                             val nVal = inF[nRow + nx]
-                            if (nVal > r || (nVal == r && (nx < x || (nx == x && ny < y)))) {
+                            if (nVal > v || (nVal == v && (nx < x || (nx == x && ny < y)))) {
                                 isMax = false
                                 break@search
                             }
                         }
                     }
                     if (isMax) {
-                        candidates.add(DistPeak(x, y, r))
+                        candidates.add(DistPeak(x, y, rPx, normV))
                     }
                 }
             }
 
-            candidates.sortByDescending { it.r }
+            candidates.sortByDescending { it.rPx }
             val accepted = ArrayList<DistPeak>()
+            // Higher slider value (e.g. 0.6..0.9) requires wider separation between centers (avoiding over-segmentation);
+            // lower slider value (e.g. 0.1..0.4) separates touching clusters more aggressively.
+            val sepFactor = 0.35f + 0.50f * normSlider
             for (cand in candidates) {
                 var tooClose = false
                 for (acc in accepted) {
                     val d = hypot((cand.x - acc.x).toFloat(), (cand.y - acc.y).toFloat())
-                    val minSep = max(4.5f, 0.65f * (cand.r + acc.r) * 0.5f)
+                    val minSep = max(4.5f, sepFactor * (cand.rPx + acc.rPx) * 0.5f)
                     if (d < minSep) {
                         tooClose = true
                         break
@@ -708,7 +735,7 @@ object Imgproc {
             }
 
             if (accepted.isNotEmpty()) {
-                // Place strictly disconnected seed cores around each peak so connectedComponents
+                // Place strictly disconnected seed cores around each accepted EDM peak so connectedComponents
                 // assigns a unique marker ID to every touching particle in a cluster
                 for (i in accepted.indices) {
                     val p = accepted[i]
@@ -718,9 +745,9 @@ object Imgproc {
                         val d = hypot((p.x - accepted[j].x).toFloat(), (p.y - accepted[j].y).toFloat())
                         if (d < nearestDist) nearestDist = d
                     }
-                    val maxSeedR = min(p.r * 0.38f, nearestDist * 0.35f).coerceAtLeast(1.5f)
+                    val maxSeedR = min(p.rPx * 0.38f, nearestDist * 0.35f).coerceAtLeast(1.5f)
                     val rInt = maxSeedR.toInt() + 1
-                    for ( dy in -rInt..rInt) {
+                    for (dy in -rInt..rInt) {
                         val ny = p.y + dy
                         if (ny !in 0 until rows) continue
                         for (dx in -rInt..rInt) {
@@ -1145,5 +1172,179 @@ object Imgproc {
             m10 = cx * area,
             m01 = cy * area
         )
+    }
+
+    /**
+     * Computes contour perimeter (`arcLength`). Uses smoothed chord measurement when [closed] is true
+     * on dense pixel chains so discrete grid staircase bias does not artificially lower circularity.
+     */
+    @JvmStatic
+    fun arcLength(curve: MatOfPoint, closed: Boolean): Double {
+        return computeArcLengthPoints(curve.toList(), closed)
+    }
+
+    @JvmStatic
+    fun arcLength(curve: MatOfPoint2f, closed: Boolean): Double {
+        return computeArcLengthPoints(curve.toList(), closed)
+    }
+
+    private fun computeArcLengthPoints(pts: List<Point>, closed: Boolean): Double {
+        val n = pts.size
+        if (n < 2) return 0.0
+        // If points are dense pixel-by-pixel Moore-Neighbor chain, sample smoothed vertices (stride 3)
+        // to avoid 8-connected staircase perimeter inflation (which would skew 4*PI*A/P^2 circularity).
+        val stride = if (n >= 24) 3 else 1
+        val sampled = if (stride > 1) {
+            val list = ArrayList<Point>(n / stride + 2)
+            var i = 0
+            while (i < n) {
+                list.add(pts[i])
+                i += stride
+            }
+            list
+        } else {
+            pts
+        }
+        val m = sampled.size
+        var perim = 0.0
+        val limit = if (closed) m else m - 1
+        for (i in 0 until limit) {
+            val p1 = sampled[i]
+            val p2 = sampled[(i + 1) % m]
+            perim += hypot(p2.x - p1.x, p2.y - p1.y)
+        }
+        return perim
+    }
+
+    /**
+     * Computes 2D Convex Hull indices of a contour using Andrew's Monotone Chain algorithm (`O(N log N)`).
+     */
+    @JvmStatic
+    fun convexHull(points: MatOfPoint, hull: MatOfInt, clockwise: Boolean = false) {
+        val pts = points.toList()
+        val n = pts.size
+        if (n <= 2) {
+            hull.fromList((0 until n).toList())
+            return
+        }
+
+        val indexed = pts.mapIndexed { idx, pt -> idx to pt }
+            .sortedWith(compareBy<Pair<Int, Point>> { it.second.x }.thenBy { it.second.y })
+
+        fun cross(o: Point, a: Point, b: Point): Double {
+            return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+        }
+
+        val lower = ArrayList<Pair<Int, Point>>()
+        for (p in indexed) {
+            while (lower.size >= 2 && cross(lower[lower.size - 2].second, lower.last().second, p.second) <= 0.0) {
+                lower.removeAt(lower.size - 1)
+            }
+            lower.add(p)
+        }
+
+        val upper = ArrayList<Pair<Int, Point>>()
+        for (i in indexed.indices.reversed()) {
+            val p = indexed[i]
+            while (upper.size >= 2 && cross(upper[upper.size - 2].second, upper.last().second, p.second) <= 0.0) {
+                upper.removeAt(upper.size - 1)
+            }
+            upper.add(p)
+        }
+
+        lower.removeAt(lower.size - 1)
+        upper.removeAt(upper.size - 1)
+        val combined = lower + upper
+        val indices = if (clockwise) combined.reversed().map { it.first } else combined.map { it.first }
+        hull.fromList(indices)
+    }
+
+    /**
+     * Returns the bounding rectangle (`Rect`) of a contour.
+     */
+    @JvmStatic
+    fun boundingRect(contour: MatOfPoint): Rect {
+        val pts = contour.toList()
+        if (pts.isEmpty()) return Rect(0, 0, 0, 0)
+        var minX = Int.MAX_VALUE
+        var minY = Int.MAX_VALUE
+        var maxX = Int.MIN_VALUE
+        var maxY = Int.MIN_VALUE
+        for (p in pts) {
+            val x = p.x.roundToInt()
+            val y = p.y.roundToInt()
+            if (x < minX) minX = x
+            if (y < minY) minY = y
+            if (x > maxX) maxX = x
+            if (y > maxY) maxY = y
+        }
+        return Rect(minX, minY, max(1, maxX - minX + 1), max(1, maxY - minY + 1))
+    }
+
+    /**
+     * Draws or fills (`thickness < 0` / `FILLED`) contour polygons onto an 8-bit `Mat` (used for hole-filling).
+     */
+    @JvmStatic
+    fun drawContours(
+        image: Mat,
+        contours: List<MatOfPoint>,
+        contourIdx: Int,
+        color: Scalar,
+        thickness: Int = 1
+    ) {
+        val rows = image.rows()
+        val cols = image.cols()
+        if (rows <= 0 || cols <= 0 || contours.isEmpty()) return
+
+        val fillVal = color.`val`.getOrElse(0) { 255.0 }.roundToInt().coerceIn(0, 255).toByte()
+        val targetContours = if (contourIdx < 0) contours else listOfNotNull(contours.getOrNull(contourIdx))
+        val out = image.byteData
+
+        for (contour in targetContours) {
+            val pts = contour.toList()
+            if (pts.size < 3) continue
+            if (thickness < 0) {
+                // Scanline polygon fill to close internal holes inside the contour
+                var minY = rows - 1
+                var maxY = 0
+                for (p in pts) {
+                    val py = p.y.roundToInt().coerceIn(0, rows - 1)
+                    if (py < minY) minY = py
+                    if (py > maxY) maxY = py
+                }
+                val intersections = DoubleArray(pts.size)
+                for (y in minY..maxY) {
+                    var count = 0
+                    val scanY = y + 0.5
+                    for (i in pts.indices) {
+                        val p1 = pts[i]
+                        val p2 = pts[(i + 1) % pts.size]
+                        if ((p1.y <= scanY && p2.y > scanY) || (p2.y <= scanY && p1.y > scanY)) {
+                            val t = (scanY - p1.y) / (p2.y - p1.y)
+                            intersections[count++] = p1.x + t * (p2.x - p1.x)
+                        }
+                    }
+                    intersections.sort(0, count)
+                    var k = 0
+                    val rowOff = y * cols
+                    while (k + 1 < count) {
+                        val xStart = intersections[k].roundToInt().coerceIn(0, cols - 1)
+                        val xEnd = intersections[k + 1].roundToInt().coerceIn(0, cols - 1)
+                        for (x in xStart..xEnd) {
+                            out[rowOff + x] = fillVal
+                        }
+                        k += 2
+                    }
+                }
+            } else {
+                for (p in pts) {
+                    val px = p.x.roundToInt()
+                    val py = p.y.roundToInt()
+                    if (px in 0 until cols && py in 0 until rows) {
+                        out[py * cols + px] = fillVal
+                    }
+                }
+            }
+        }
     }
 }

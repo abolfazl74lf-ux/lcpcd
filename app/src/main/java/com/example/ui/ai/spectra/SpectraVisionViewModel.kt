@@ -334,39 +334,53 @@ class SpectraVisionViewModel(application: Application) : AndroidViewModel(applic
 
         val userPrompt = promptBuilder.toString()
 
-        // Determine API key and provider configuration
+        // Read synchronized provider, model, API key, and custom proxy URL from AiKeyVaultRepository
         val activeProvider = vault.activeProvider.value
+        val activeKey = vault.getApiKey(activeProvider)
+        val activeModel = vault.getSelectedModel(activeProvider)
+        val customBaseUrl = vault.getCustomBaseUrl()
         val geminiKey = vault.getApiKey(AiProviderId.GEMINI)
         val openAiKey = vault.getApiKey(AiProviderId.OPENAI)
         val endpoint = _visionApiEndpoint.value.trim()
 
-        // 1. If Gemini key is available (either active provider is Gemini, or OpenAI key is empty and Gemini key exists)
-        if (geminiKey.isNotBlank() && (activeProvider == AiProviderId.GEMINI || openAiKey.isBlank())) {
-            return@withContext callGeminiVisionApi(geminiKey, base64Image, userPrompt)
+        // 1. If active provider is Gemini and has a key
+        if (activeProvider == AiProviderId.GEMINI && geminiKey.isNotBlank()) {
+            return@withContext callGeminiVisionApi(geminiKey, base64Image, userPrompt, customBaseUrl)
         }
 
-        // 2. If OpenAI key is present or custom OpenAI-compatible endpoint specified
-        if (openAiKey.isNotBlank() || (endpoint.isNotBlank() && endpoint != DEFAULT_OPENAI_VISION_URL)) {
-            val resolvedKey = if (openAiKey.isNotBlank()) openAiKey else geminiKey
-            return@withContext callOpenAiVisionApi(endpoint, resolvedKey, base64Image, userPrompt)
+        // 2. If active provider is OpenAI / Grok / OpenRouter / Groq and has a key
+        if (activeProvider in listOf(AiProviderId.OPENAI, AiProviderId.GROK, AiProviderId.OPENROUTER, AiProviderId.GROQ) && activeKey.isNotBlank()) {
+            val resolvedUrl = if (endpoint.isNotBlank() && endpoint != DEFAULT_OPENAI_VISION_URL) {
+                endpoint
+            } else {
+                AiKeyVaultRepository.buildOpenAiChatCompletionsUrl(activeProvider, customBaseUrl)
+            }
+            return@withContext callOpenAiVisionApi(resolvedUrl, activeKey, activeModel, base64Image, userPrompt)
         }
 
-        // 3. Fallback to Gemini if any key exists
+        // 3. Fallback to Gemini if Gemini key is configured
         if (geminiKey.isNotBlank()) {
-            return@withContext callGeminiVisionApi(geminiKey, base64Image, userPrompt)
+            return@withContext callGeminiVisionApi(geminiKey, base64Image, userPrompt, customBaseUrl)
         }
 
-        throw IllegalStateException("No AI API Key found. Please open AI Key Vault (🔑) and enter your Gemini API Key or OpenAI Key.")
+        // 4. Fallback to OpenAI if OpenAI key is configured
+        if (openAiKey.isNotBlank() || (endpoint.isNotBlank() && endpoint != DEFAULT_OPENAI_VISION_URL)) {
+            val resolvedModel = vault.getSelectedModel(AiProviderId.OPENAI)
+            return@withContext callOpenAiVisionApi(endpoint, openAiKey, resolvedModel, base64Image, userPrompt)
+        }
+
+        throw IllegalStateException("No AI API Key found. Please open AI Providers & Key Vault (🔑) and enter your API Key.")
     }
 
     private fun callOpenAiVisionApi(
         endpointUrl: String,
         apiKey: String,
+        model: String,
         base64Image: String,
         userPrompt: String
     ): String {
         val payload = JSONObject().apply {
-            put("model", "gpt-4o")
+            put("model", model.ifBlank { "gpt-4o-mini" })
             val messages = JSONArray().apply {
                 // System message
                 put(JSONObject().apply {
@@ -401,22 +415,19 @@ class SpectraVisionViewModel(application: Application) : AndroidViewModel(applic
         val requestBody = payload.toString().toRequestBody(mediaType)
         val reqBuilder = Request.Builder()
             .url(endpointUrl)
+            .header("Content-Type", "application/json")
             .post(requestBody)
 
         if (apiKey.isNotBlank()) {
-            reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+            reqBuilder.addHeader("Authorization", "Bearer ${apiKey.trim()}")
         }
 
         httpClient.newCall(reqBuilder.build()).execute().use { response ->
             val bodyString = response.body?.string() ?: ""
             if (!response.isSuccessful) {
-                val errMessage = try {
-                    JSONObject(bodyString).optJSONObject("error")?.optString("message")
-                        ?: "HTTP ${response.code}: $bodyString"
-                } catch (_: Exception) {
-                    "HTTP ${response.code}: $bodyString"
-                }
-                throw RuntimeException("Vision API Error: $errMessage")
+                throw RuntimeException(
+                    "Vision API Error (${AiKeyVaultRepository.formatHttpError(response.code, response.message, bodyString)})"
+                )
             }
 
             val json = JSONObject(bodyString)
@@ -432,71 +443,38 @@ class SpectraVisionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun getGeminiVisionCandidateModels(): List<String> {
-        val configured = vault.getSelectedModel(AiProviderId.GEMINI).trim()
-        val candidates = mutableListOf<String>()
-
-        // Map configured model to valid multimodal models
-        if (configured.isNotBlank()) {
-            when (configured) {
-                "gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.5-flash" -> {
-                    candidates.add("gemini-flash-latest")
-                    candidates.add("gemini-3.1-flash-lite-preview")
-                    candidates.add("gemini-3.5-flash")
-                }
-                "gemini-flash-latest" -> {
-                    candidates.add("gemini-flash-latest")
-                    candidates.add("gemini-3.1-flash-lite-preview")
-                    candidates.add("gemini-3.5-flash")
-                }
-                "gemini-3.1-flash-lite-preview" -> {
-                    candidates.add("gemini-3.1-flash-lite-preview")
-                    candidates.add("gemini-flash-latest")
-                    candidates.add("gemini-3.5-flash")
-                }
-                "gemini-3.1-pro-preview" -> {
-                    candidates.add("gemini-3.1-pro-preview")
-                    candidates.add("gemini-flash-latest")
-                    candidates.add("gemini-3.1-flash-lite-preview")
-                }
-                else -> {
-                    // Normalize any legacy -image postfixes if user typed them
-                    val clean = configured.replace("-image", "")
-                    if (clean.isNotBlank()) candidates.add(clean)
-                }
-            }
-        }
-
-        // Standard high-capacity fallback cascade
+        val configured = vault.getSelectedModel(AiProviderId.GEMINI)
+        val candidates = mutableListOf(configured)
         val defaults = listOf(
-            "gemini-flash-latest",
-            "gemini-3.1-flash-lite-preview",
-            "gemini-3.5-flash",
-            "gemini-3.1-pro-preview"
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.5-flash-lite",
+            "gemini-2.0-flash"
         )
         for (m in defaults) {
-            if (!candidates.contains(m)) {
+            if (m !in candidates) {
                 candidates.add(m)
             }
         }
         return candidates
     }
 
-    private fun callGeminiVisionApi(apiKey: String, base64Image: String, userPrompt: String): String {
+    private fun callGeminiVisionApi(
+        apiKey: String,
+        base64Image: String,
+        userPrompt: String,
+        customBaseUrl: String?
+    ): String {
         val candidateModels = getGeminiVisionCandidateModels()
         var lastException: Exception? = null
 
-        val payload = JSONObject().apply {
-            put("systemInstruction", JSONObject().apply {
-                put("parts", JSONArray().apply {
-                    put(JSONObject().put("text", STRICT_SYSTEM_PROMPT))
-                })
-            })
+        val combinedPrompt = "$STRICT_SYSTEM_PROMPT\n\n$userPrompt"
 
+        val payload = JSONObject().apply {
             put("contents", JSONArray().apply {
                 put(JSONObject().apply {
-                    put("role", "user")
                     put("parts", JSONArray().apply {
-                        put(JSONObject().put("text", userPrompt))
+                        put(JSONObject().put("text", combinedPrompt))
                         put(JSONObject().apply {
                             put("inlineData", JSONObject().apply {
                                 put("mimeType", "image/jpeg")
@@ -517,8 +495,17 @@ class SpectraVisionViewModel(application: Application) : AndroidViewModel(applic
         val requestBody = payload.toString().toRequestBody(mediaType)
 
         for ((index, candidateModel) in candidateModels.withIndex()) {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent?key=$apiKey"
-            val request = Request.Builder().url(url).post(requestBody).build()
+            val url = AiKeyVaultRepository.buildGeminiGenerateContentUrl(
+                model = candidateModel,
+                apiKey = apiKey,
+                customBaseUrl = customBaseUrl
+            )
+            val request = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", apiKey.trim())
+                .header("Content-Type", "application/json")
+                .post(requestBody)
+                .build()
 
             try {
                 httpClient.newCall(request).execute().use { response ->
@@ -539,7 +526,6 @@ class SpectraVisionViewModel(application: Application) : AndroidViewModel(applic
                         }
                     }
 
-                    // Check for rate limit, quota exhaustion or overload
                     val isRateLimited = response.code == 429 ||
                             response.code == 503 ||
                             response.code == 500 ||
@@ -549,43 +535,38 @@ class SpectraVisionViewModel(application: Application) : AndroidViewModel(applic
                             bodyString.contains("quota", ignoreCase = true) ||
                             bodyString.contains("high demand", ignoreCase = true)
 
-                    val errMessage = try {
-                        JSONObject(bodyString).optJSONObject("error")?.optString("message")
-                            ?: "HTTP ${response.code}: $bodyString"
-                    } catch (_: Exception) {
-                        "HTTP ${response.code}: $bodyString"
-                    }
+                    val errMessage = AiKeyVaultRepository.formatHttpError(
+                        code = response.code,
+                        statusMessage = response.message,
+                        responseBody = bodyString
+                    )
 
                     val ex = RuntimeException("Model $candidateModel error: $errMessage")
                     lastException = ex
 
-                    // If more candidates exist, sleep briefly and try next model
-                    if (index < candidateModels.size - 1 && (isRateLimited || response.code in 400..599)) {
+                    if (index < candidateModels.size - 1 && isRateLimited) {
                         try {
                             Thread.sleep(300L * (index + 1))
                         } catch (_: InterruptedException) {}
-                        return@use // continue loop to next candidate
+                        return@use
                     } else {
                         throw ex
                     }
                 }
             } catch (e: Exception) {
                 lastException = e
-                // If network/IO exception and candidates left, continue
-                if (index < candidateModels.size - 1) {
+                if (index < candidateModels.size - 1 && (e.message?.contains("429") == true || e.message?.contains("503") == true)) {
                     try {
                         Thread.sleep(250L)
                     } catch (_: InterruptedException) {}
                     continue
                 }
+                throw e
             }
         }
 
         val errMsg = lastException?.message ?: "Unknown error calling Gemini Vision"
-        if (errMsg.contains("RESOURCE_EXHAUSTED") || errMsg.contains("429") || errMsg.contains("overload") || errMsg.contains("high demand")) {
-            throw RuntimeException("All vision models are currently at capacity. Please wait 10 seconds or switch model in AI Key Vault (🔑).")
-        }
-        throw (lastException ?: RuntimeException("Gemini Vision failed after checking models: ${candidateModels.joinToString()}"))
+        throw (lastException ?: RuntimeException(errMsg))
     }
 
     /**

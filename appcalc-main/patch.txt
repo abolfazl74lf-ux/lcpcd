@@ -1,0 +1,119 @@
+--- app/src/main/java/com/example/ui/components/MeasurementCanvasView.kt
++++ app/src/main/java/com/example/ui/components/MeasurementCanvasView.kt
+@@ -440,8 +440,26 @@
+         onMeasurementUpdated?.invoke(null, calculatedAreaMm2)
+     }
+ 
++    private val imageMatrix = android.graphics.Matrix()
++
+     override fun onDraw(canvas: Canvas) {
+         super.onDraw(canvas)
++
++        backgroundImage?.let { bmp ->
++            val viewWidth = width.toFloat()
++            val viewHeight = height.toFloat()
++            val bmpWidth = bmp.width.toFloat()
++            val bmpHeight = bmp.height.toFloat()
++            if (bmpWidth > 0 && bmpHeight > 0) {
++                val scale = kotlin.math.min(viewWidth / bmpWidth, viewHeight / bmpHeight)
++                val dx = (viewWidth - bmpWidth * scale) / 2f
++                val dy = (viewHeight - bmpHeight * scale) / 2f
++                imageMatrix.reset()
++                imageMatrix.postScale(scale, scale)
++                imageMatrix.postTranslate(dx, dy)
++                canvas.drawBitmap(bmp, imageMatrix, backgroundPaint)
++            }
++        }
++        
+         if (!hasLine) return
+ 
+-        if (currentMode == MeasurementMode.LINE) {
++        if (currentMode == MeasurementMode.LINE || currentMode == MeasurementMode.CALIBRATE) {
++            val useCalibrateColor = currentMode == MeasurementMode.CALIBRATE
++            val currentLinePaint = if (useCalibrateColor) calibrateLinePaint else linePaint
++            val currentDashedPaint = if (useCalibrateColor) calibrateDashedLinePaint else dashedLinePaint
++
+             // Draw main line
+-            canvas.drawLine(startX, startY, currentX, currentY, linePaint)
++            canvas.drawLine(startX, startY, currentX, currentY, currentLinePaint)
+ 
+             val dx = currentX - startX
+             val dy = currentY - startY
+@@ -459,2 +477,2 @@
+                     startX - px * guideLength, startY - py * guideLength,
+-                    dashedLinePaint
++                    currentDashedPaint
+                 )
+@@ -463,2 +481,2 @@
+                     currentX - px * guideLength, currentY - py * guideLength,
+-                    dashedLinePaint
++                    currentDashedPaint
+                 )
+@@ -470,4 +488,4 @@
+             canvas.drawCircle(startX, startY, 25f, if (isDraggingStart) activeMarkerPaint else markerPaint)
+-            canvas.drawCircle(startX, startY, 25f, linePaint) // Optional border
++            canvas.drawCircle(startX, startY, 25f, currentLinePaint) // Optional border
+             canvas.drawCircle(currentX, currentY, 25f, if (isDraggingEnd) activeMarkerPaint else markerPaint)
+-            canvas.drawCircle(currentX, currentY, 25f, linePaint) // Optional border
++            canvas.drawCircle(currentX, currentY, 25f, currentLinePaint) // Optional border
+ 
+-            // Convert pixels to mm using xdpi
+-            val xdpi = resources.displayMetrics.xdpi
+-            val lengthInInches = pixelDistance / xdpi
+-            val lengthInMm = lengthInInches * 25.4f
+-            
+-            onMeasurementUpdated?.invoke(lengthInMm, null)
++            if (currentMode == MeasurementMode.LINE) {
++                val lengthInMm = pixelDistanceToMm(pixelDistance)
++                onMeasurementUpdated?.invoke(lengthInMm, null)
+ 
+-            // Calculate midpoint for text
+-            val midX = startX + dx / 2
+-            val midY = startY + dy / 2
+-            val measurementText = String.format("%.1f mm", lengthInMm)
++                // Calculate midpoint for text
++                val midX = startX + dx / 2
++                val midY = startY + dy / 2
++                val measurementText = String.format("%.1f mm", lengthInMm)
+ 
+-            // Text background metrics for precise centering and readability
+-            val textWidth = textPaint.measureText(measurementText)
+-            val fontMetrics = textPaint.fontMetrics
+-            val textHeight = fontMetrics.bottom - fontMetrics.top
+-            val paddingX = 30f
+-            val paddingY = 20f
++                // Text background metrics for precise centering and readability
++                val textWidth = textPaint.measureText(measurementText)
++                val fontMetrics = textPaint.fontMetrics
++                val textHeight = fontMetrics.bottom - fontMetrics.top
++                val paddingX = 30f
++                val paddingY = 20f
+ 
+-            val bgLeft = midX - textWidth / 2 - paddingX
+-            val bgRight = midX + textWidth / 2 + paddingX
+-            val bgTop = midY - textHeight / 2 - paddingY
+-            val bgBottom = midY + textHeight / 2 + paddingY
++                val bgLeft = midX - textWidth / 2 - paddingX
++                val bgRight = midX + textWidth / 2 + paddingX
++                val bgTop = midY - textHeight / 2 - paddingY
++                val bgBottom = midY + textHeight / 2 + paddingY
+ 
+-            // Draw semi-transparent background to ensure readability over camera or dark screens
+-            canvas.drawRoundRect(bgLeft, bgTop, bgRight, bgBottom, 20f, 20f, textBgPaint)
+-            
+-            // Vertically center text perfectly
+-            val textBaselineY = midY - (fontMetrics.descent + fontMetrics.ascent) / 2
+-            canvas.drawText(measurementText, midX, textBaselineY, textPaint)
+-        
++                // Draw semi-transparent background to ensure readability over camera or dark screens
++                canvas.drawRoundRect(bgLeft, bgTop, bgRight, bgBottom, 20f, 20f, textBgPaint)
++                
++                // Vertically center text perfectly
++                val textBaselineY = midY - (fontMetrics.descent + fontMetrics.ascent) / 2
++                canvas.drawText(measurementText, midX, textBaselineY, textPaint)
++            } else if (currentMode == MeasurementMode.CALIBRATE) {
++                if (pixelDistance > 0) {
++                    onCalibrationLineDrawn?.invoke(pixelDistance)
++                }
++            }
+         } else if (currentMode == MeasurementMode.CIRCLE) {

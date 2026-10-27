@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Outer jacket (water cooled) -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:strokeColor="#1E293B"
+        android:strokeWidth="3"
+        android:pathData="M24,34 L72,34 L72,62 L24,62 Z" />
+    <!-- Inner tube -->
+    <path
+        android:fillColor="#BAE6FD"
+        android:strokeColor="#1E293B"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M8,48 L88,48" />
+    <!-- Water inlet nozzle (bottom right) -->
+    <path
+        android:strokeColor="#1E293B"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M64,62 L64,74 L58,74" />
+    <!-- Water outlet nozzle (top left) -->
+    <path
+        android:strokeColor="#1E293B"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M32,34 L32,22 L38,22" />
+    <!-- Flanged joints -->
+    <path
+        android:strokeColor="#1E293B"
+        android:strokeWidth="3"
+        android:pathData="M14,42 L14,54 M82,42 L82,54" />
+</vector>

@@ -61,11 +61,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,6 +84,7 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,6 +107,7 @@ fun DigitalRulerScreen(
 
     var backgroundImageBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val isImageLoaded = backgroundImageBitmap != null
+    var canvasViewSize by remember { mutableStateOf(IntSize.Zero) }
     var customPixelsPerMm by remember { mutableStateOf<Float?>(null) }
     var showCalibrationDialog by remember { mutableStateOf(false) }
     var pendingCalibrationPixelDistance by remember { mutableStateOf(0f) }
@@ -171,7 +175,11 @@ fun DigitalRulerScreen(
                 pixelsPerUnit = ppu,
                 params = tuningParams
             )
-            val manualAdditions = detectedParticles.filter { it.isManual }
+            val manualAdditions = detectedParticles.filter { it.isManual }.map { manual ->
+                val areaNm2 = manual.areaPx.toDouble() / (ppu.toDouble() * ppu.toDouble())
+                val diameterNm = (2.0 * sqrt(areaNm2 / PI)).toFloat()
+                manual.copy(diameterRealWorld = diameterNm)
+            }
             detectedParticles = autoResults + manualAdditions
             isAnalyzingParticles = false
         }
@@ -285,12 +293,41 @@ fun DigitalRulerScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val lengthVal = calibrationInputValue.toFloatOrNull()
-                    if (lengthVal != null && lengthVal > 0) {
-                        customPixelsPerMm = pendingCalibrationPixelDistance / lengthVal
+                    val inputtedNanometers = calibrationInputValue.toFloatOrNull()
+                    if (inputtedNanometers != null && inputtedNanometers > 0f) {
+                        val screenLineLength = pendingCalibrationPixelDistance
+                        val bitmap = backgroundImageBitmap
+                        val imageScaleRatio = if (bitmap != null && canvasViewSize.width > 0 && canvasViewSize.height > 0) {
+                            calculateImageScaleRatio(
+                                bitmapWidth = bitmap.width,
+                                bitmapHeight = bitmap.height,
+                                canvasWidth = canvasViewSize.width.toFloat(),
+                                canvasHeight = canvasViewSize.height.toFloat(),
+                                imageRotation = imageRotation
+                            )
+                        } else {
+                            1f
+                        }
+
+                        val trueBitmapLineLength = screenLineLength * imageScaleRatio
+                        val pxPerNm = trueBitmapLineLength / inputtedNanometers
+                        customPixelsPerMm = pxPerNm
+
+                        if (detectedParticles.isNotEmpty()) {
+                            detectedParticles = detectedParticles.map { p ->
+                                val areaNm2 = p.areaPx.toDouble() / (pxPerNm.toDouble() * pxPerNm.toDouble())
+                                val diameterNm = (2.0 * sqrt(areaNm2 / PI)).toFloat()
+                                p.copy(diameterRealWorld = diameterNm)
+                            }
+                        }
+
                         showCalibrationDialog = false
                         selectedMode = MeasurementMode.LINE
-                        Toast.makeText(context, "Calibrated: ${"%.2f".format(customPixelsPerMm)} px/$selectedUnit", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            "Calibrated: ${"%.2f".format(pxPerNm)} px/$selectedUnit",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }) { Text("Set Calibration") }
             },
@@ -747,7 +784,9 @@ fun DigitalRulerScreen(
                             }
                             view.invalidate()
                         },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onSizeChanged { canvasViewSize = it }
                     )
                 }
 
@@ -1395,36 +1434,35 @@ fun ParticleTuningPanel(
                         )
                     }
 
-                    // 3. Cluster Separation / Circularity (Slider: 0.1f..1.0f)
-                    val clusterCircularityVal = params.circularityThreshold.coerceIn(0.1f, 1.0f)
+                    // 3. Cluster Separation (ImageJ EDM Peak Threshold Slider: 0.1f..0.9f)
+                    val clusterSeparationVal = params.separationFactor.coerceIn(0.1f, 0.9f)
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Cluster Separation / Circularity: ${"%.2f".format(clusterCircularityVal)}",
+                                text = "Cluster Separation: ${"%.2f".format(clusterSeparationVal)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Split & Roundness",
+                                text = "0.1 (Aggressive) – 0.9 (Strict)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Slider(
-                            value = clusterCircularityVal,
+                            value = clusterSeparationVal,
                             onValueChange = { v ->
-                                val coerced = v.coerceIn(0.1f, 1.0f)
+                                val coerced = v.coerceIn(0.1f, 0.9f)
                                 onParamsChange(
                                     params.copy(
-                                        circularityThreshold = coerced,
-                                        separationFactor = (0.45f + coerced * 0.50f).coerceIn(0.40f, 1.0f)
+                                        separationFactor = coerced
                                     )
                                 )
                             },
-                            valueRange = 0.1f..1.0f,
+                            valueRange = 0.1f..0.9f,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1519,19 +1557,68 @@ data class Particle(
 )
 
 /**
- * Converts a [ParticleRecord] to an export-ready [Particle] using the scale calibration [pixelsPerUnit].
+ * Calculates the scaling factor between the drawn Canvas image (using ContentScale.Fit) and the actual Bitmap:
+ * `imageScaleRatio = bitmap.width.toFloat() / renderedImageWidth`
+ */
+fun calculateImageScaleRatio(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    imageRotation: Float = 0f
+): Float {
+    val effectiveBmpWidth = if (imageRotation % 180f != 0f) bitmapHeight.toFloat() else bitmapWidth.toFloat()
+    val effectiveBmpHeight = if (imageRotation % 180f != 0f) bitmapWidth.toFloat() else bitmapHeight.toFloat()
+    if (effectiveBmpWidth <= 0f || effectiveBmpHeight <= 0f || canvasWidth <= 0f || canvasHeight <= 0f) {
+        return 1f
+    }
+    val fitScale = min(canvasWidth / effectiveBmpWidth, canvasHeight / effectiveBmpHeight)
+    val renderedImageWidth = effectiveBmpWidth * fitScale
+    return if (renderedImageWidth > 0f) effectiveBmpWidth / renderedImageWidth else 1f
+}
+
+/**
+ * Converts a calibration line drawn in Screen/Canvas pixels to true Bitmap pixel length
+ * and computes the calibration factor (`px/nm`).
+ */
+fun calculateBitmapCalibrationFactor(
+    screenLineLength: Float,
+    inputtedNanometers: Float,
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    imageRotation: Float = 0f
+): Float {
+    if (inputtedNanometers <= 0f) return 1f
+    val imageScaleRatio = calculateImageScaleRatio(
+        bitmapWidth = bitmapWidth,
+        bitmapHeight = bitmapHeight,
+        canvasWidth = canvasWidth,
+        canvasHeight = canvasHeight,
+        imageRotation = imageRotation
+    )
+    val trueBitmapLineLength = screenLineLength * imageScaleRatio
+    return trueBitmapLineLength / inputtedNanometers
+}
+
+/**
+ * Converts a [ParticleRecord] to an export-ready [Particle] using the Bitmap-space scale calibration [pixelsPerUnit] (`pxPerNm`).
+ * - `Area_nm2 = contourArea / (pxPerNm * pxPerNm)`
+ * - `Diameter_nm = 2 * sqrt(Area_nm2 / PI)`
  */
 fun ParticleRecord.toParticle(pixelsPerUnit: Float = 1f): Particle {
-    val ppu = if (pixelsPerUnit > 0f) pixelsPerUnit else 1f
-    val rInUnits = radiusPx / ppu
-    val aInUnits2 = (PI * rInUnits * rInUnits).toFloat()
+    val pxPerNm = if (pixelsPerUnit > 0f) pixelsPerUnit.toDouble() else 1.0
+    val contourArea = areaPx.toDouble()
+    val areaNm2 = (contourArea / (pxPerNm * pxPerNm)).toFloat()
+    val diameterNm = (2.0 * sqrt(areaNm2.toDouble() / PI)).toFloat()
     return Particle(
         id = id,
         center = Offset(x, y),
         radius = radiusPx,
         area = areaPx,
-        diameterNm = diameterRealWorld,
-        areaNm2 = aInUnits2,
+        diameterNm = diameterNm,
+        areaNm2 = areaNm2,
         contourPoints = contourPoints
     )
 }

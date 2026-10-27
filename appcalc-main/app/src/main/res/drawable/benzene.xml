@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Benzene Hexagon Outer Ring -->
+    <path
+        android:strokeColor="#0F172A"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M48,12 L80,30 L80,66 L48,84 L16,66 L16,30 Z" />
+    <!-- Inner Delocalized Circle -->
+    <path
+        android:strokeColor="#0F172A"
+        android:strokeWidth="3.5"
+        android:pathData="M48,28 A20,20 0 1,0 48,68 A20,20 0 1,0 48,28" />
+</vector>

@@ -96,8 +96,23 @@ fun SmoothDraggableSticker(
     baseSizeDp: Dp = 120.dp
 ) {
     val context = LocalContext.current
-    val (toolWidthDpFloat, toolHeightDpFloat) = remember(sticker.tool, baseSizeDp, sticker.customText, sticker.arrowLength, sticker.curvature) {
-        BitmapUtils.getToolDimensionsDp(context, sticker.tool, baseSizeDp.value, sticker.customText, sticker.arrowLength, sticker.curvature)
+    val (toolWidthDpFloat, toolHeightDpFloat) = remember(
+        sticker.tool,
+        baseSizeDp,
+        sticker.customText,
+        sticker.arrowLength,
+        sticker.curvature,
+        sticker.customBitmap
+    ) {
+        BitmapUtils.getToolDimensionsDp(
+            context = context,
+            tool = sticker.tool,
+            baseSizeDp = baseSizeDp.value,
+            customText = sticker.customText,
+            arrowLength = sticker.arrowLength,
+            curvature = sticker.curvature,
+            customBitmap = sticker.customBitmap
+        )
     }
     val stickerWidthDp = toolWidthDpFloat.dp
     val stickerHeightDp = toolHeightDpFloat.dp
@@ -191,6 +206,16 @@ fun SmoothDraggableSticker(
                         .wrapContentSize(unbounded = true)
                         .graphicsLayer { alpha = sticker.alpha }
                 )
+            } else if (sticker.customBitmap != null) {
+                Image(
+                    bitmap = sticker.customBitmap,
+                    contentDescription = sticker.tool.name,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = sticker.tintColor?.let { ColorFilter.tint(it) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = sticker.alpha }
+                )
             } else if (sticker.tool.iconRes != null) {
                 Image(
                     painter = painterResource(id = sticker.tool.iconRes),
@@ -262,8 +287,23 @@ fun StickerTransformOverlay(
     var initialResizeScale by remember { mutableFloatStateOf(1f) }
 
     val context = LocalContext.current
-    val (toolWidthDpFloat, toolHeightDpFloat) = remember(sticker.tool, baseSizeDp, sticker.customText, sticker.arrowLength, sticker.curvature) {
-        BitmapUtils.getToolDimensionsDp(context, sticker.tool, baseSizeDp.value, sticker.customText, sticker.arrowLength, sticker.curvature)
+    val (toolWidthDpFloat, toolHeightDpFloat) = remember(
+        sticker.tool,
+        baseSizeDp,
+        sticker.customText,
+        sticker.arrowLength,
+        sticker.curvature,
+        sticker.customBitmap
+    ) {
+        BitmapUtils.getToolDimensionsDp(
+            context = context,
+            tool = sticker.tool,
+            baseSizeDp = baseSizeDp.value,
+            customText = sticker.customText,
+            arrowLength = sticker.arrowLength,
+            curvature = sticker.curvature,
+            customBitmap = sticker.customBitmap
+        )
     }
     val stickerWidthDp = toolWidthDpFloat.dp
     val stickerHeightDp = toolHeightDpFloat.dp

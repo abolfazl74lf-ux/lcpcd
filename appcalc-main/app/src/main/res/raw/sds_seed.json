@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Acetone",
+    "casNumber": "67-64-1",
+    "formula": "C3H6O",
+    "ghsPictogramCodes": ["flame", "exclamation"],
+    "hazards": "Highly flammable liquid and vapor. Causes serious eye irritation. May cause drowsiness or dizziness.",
+    "firstAid": "Inhalation: Move to fresh air. Skin: Wash off with plenty of water. Eyes: Rinse cautiously with water for several minutes."
+  },
+  {
+    "name": "Sulfuric Acid",
+    "casNumber": "7664-93-9",
+    "formula": "H2SO4",
+    "ghsPictogramCodes": ["corrosion"],
+    "hazards": "Causes severe skin burns and eye damage. May be corrosive to metals.",
+    "firstAid": "Inhalation: Move to fresh air. Skin: Remove contaminated clothing, rinse skin with water. Eyes: Rinse immediately with plenty of water. Ingestion: Rinse mouth, do NOT induce vomiting."
+  },
+  {
+    "name": "Sodium Hydroxide",
+    "casNumber": "1310-73-2",
+    "formula": "NaOH",
+    "ghsPictogramCodes": ["corrosion"],
+    "hazards": "Causes severe skin burns and eye damage.",
+    "firstAid": "Inhalation: Remove to fresh air. Skin: Wash off immediately with plenty of water. Eyes: Rinse immediately with plenty of water. Ingestion: Drink plenty of water, do NOT induce vomiting."
+  }
+]

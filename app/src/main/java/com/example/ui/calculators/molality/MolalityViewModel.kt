@@ -1,14 +1,27 @@
 package com.example.ui.calculators.molality
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ui.calculators.normality.calculateMolarMass
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.util.Locale
+
+data class RecentSolute(
+    val formula: String,
+    val molarMass: String
+) {
+    val displayLabel: String
+        get() = "$formula ($molarMass)"
+}
 
 enum class SolventInputMode(val label: String) {
     Mass("Input by Mass"),
@@ -42,6 +55,7 @@ data class MolalityCalculationDetails(
 )
 
 class MolalityViewModel : ViewModel() {
+    val chemicalFormulaInput = MutableStateFlow("")
     val soluteMassInput = MutableStateFlow("")
     val soluteMassUnit = MutableStateFlow(MassUnit.Grams)
     val molarMassInput = MutableStateFlow("")
@@ -57,6 +71,133 @@ class MolalityViewModel : ViewModel() {
     val solventVolumeUnit = MutableStateFlow(VolumeUnit.Milliliters)
     val solventDensityInput = MutableStateFlow("1.0")
 
+    // Dynamic Recent Solutes (max 6 items, newest first)
+    private val _recentSolutes = MutableStateFlow(DEFAULT_RECENT_SOLUTES)
+    val recentSolutes: StateFlow<List<RecentSolute>> = _recentSolutes
+
+    private var formulaDebounceJob: Job? = null
+
+    /**
+     * Loads persisted recent solutes from SharedPreferences if available,
+     * falling back to [DEFAULT_RECENT_SOLUTES] if empty.
+     */
+    fun loadRecentSolutes(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_RECENT_SOLUTES, null) ?: return
+        val loaded = raw.split(";")
+            .mapNotNull { entry ->
+                val parts = entry.split("|")
+                if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    RecentSolute(formula = parts[0], molarMass = parts[1])
+                } else {
+                    null
+                }
+            }
+            .take(MAX_RECENT_SOLUTES)
+        if (loaded.isNotEmpty()) {
+            _recentSolutes.value = loaded
+        }
+    }
+
+    /**
+     * Persists the current recent solutes list to SharedPreferences.
+     */
+    fun saveRecentSolutes(context: Context, list: List<RecentSolute> = _recentSolutes.value) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val serialized = list.take(MAX_RECENT_SOLUTES)
+            .joinToString(";") { "${it.formula}|${it.molarMass}" }
+        prefs.edit().putString(KEY_RECENT_SOLUTES, serialized).apply()
+    }
+
+    /**
+     * Adds or promotes a valid chemical formula and its molar mass to the front of [recentSolutes],
+     * avoiding duplicates and capping the list at [MAX_RECENT_SOLUTES] items.
+     */
+    fun addRecentSolute(formula: String, molarMass: String) {
+        val cleanFormula = formula.trim()
+        val cleanMw = molarMass.trim()
+        if (cleanFormula.isEmpty() || cleanMw.isEmpty()) return
+
+        // Ensure the formula is a valid chemical formula and Mw is positive
+        val parsedMw = calculateMolarMass(cleanFormula) ?: return
+        val mwValue = cleanMw.toDoubleOrNull() ?: parsedMw
+        if (mwValue <= 0.0) return
+
+        val formattedMw = String.format(Locale.US, "%.2f", mwValue)
+        val newEntry = RecentSolute(formula = cleanFormula, molarMass = formattedMw)
+
+        val updated = buildList {
+            add(newEntry)
+            _recentSolutes.value.forEach { existing ->
+                if (!existing.formula.equals(cleanFormula, ignoreCase = true)) {
+                    add(existing)
+                }
+            }
+        }.take(MAX_RECENT_SOLUTES)
+
+        _recentSolutes.value = updated
+    }
+
+    /**
+     * Populates both the Chemical Formula field and the Molar Mass field when a recent chip is tapped,
+     * and moves the selected solute to the front of the recent list.
+     */
+    fun onSelectRecentSolute(solute: RecentSolute) {
+        formulaDebounceJob?.cancel()
+        chemicalFormulaInput.value = solute.formula
+        molarMassInput.value = solute.molarMass
+        addRecentSolute(solute.formula, solute.molarMass)
+    }
+
+    /**
+     * Immediately commits the current formula to the recent solutes list (e.g. on keyboard Done/Next).
+     */
+    fun commitCurrentFormulaToRecent() {
+        formulaDebounceJob?.cancel()
+        val formula = chemicalFormulaInput.value.trim()
+        val mw = molarMassInput.value.trim()
+        if (formula.isNotEmpty() && mw.isNotEmpty()) {
+            addRecentSolute(formula, mw)
+        }
+    }
+
+    /**
+     * Updates [chemicalFormulaInput] and automatically computes & populates [molarMassInput]
+     * in real-time when a valid chemical formula is entered. Also schedules an auto-add to
+     * [recentSolutes] once the user finishes typing a valid formula.
+     */
+    fun onChemicalFormulaChanged(formula: String) {
+        chemicalFormulaInput.value = formula
+        formulaDebounceJob?.cancel()
+        if (formula.isBlank()) return
+
+        val parsedMw = calculateMolarMass(formula)
+        if (parsedMw != null && parsedMw > 0.0) {
+            val formattedMw = String.format(Locale.US, "%.3f", parsedMw)
+                .trimEnd('0')
+                .trimEnd('.')
+            molarMassInput.value = formattedMw
+
+            formulaDebounceJob = viewModelScope.launch {
+                delay(700L)
+                addRecentSolute(formula.trim(), formattedMw)
+            }
+        }
+    }
+
+    fun resetAll() {
+        formulaDebounceJob?.cancel()
+        chemicalFormulaInput.value = ""
+        soluteMassInput.value = ""
+        soluteMassUnit.value = MassUnit.Grams
+        molarMassInput.value = ""
+        solventMassInput.value = ""
+        solventMassUnit.value = MassUnit.Kilograms
+        solventVolumeInput.value = ""
+        solventVolumeUnit.value = VolumeUnit.Milliliters
+        solventDensityInput.value = "1.0"
+    }
+
     val calculationDetails: StateFlow<MolalityCalculationDetails> = combine(
         combine(soluteMassInput, soluteMassUnit, molarMassInput) { sMass, sUnit, mm ->
             Triple(sMass, sUnit, mm)
@@ -69,7 +210,7 @@ class MolalityViewModel : ViewModel() {
             Triple(vol, unit, density)
         }
     ) { (solStr, solUnit, mmStr), mode, (solvMassStr, solvMassUnit), (solvVolStr, solvVolUnit, densityStr) ->
-        calculateMolality(
+        val details = calculateMolality(
             solStr = solStr,
             solUnit = solUnit,
             mmStr = mmStr,
@@ -80,6 +221,10 @@ class MolalityViewModel : ViewModel() {
             solvVolUnit = solvVolUnit,
             densityStr = densityStr
         )
+        if (details.isValid && chemicalFormulaInput.value.isNotBlank()) {
+            addRecentSolute(chemicalFormulaInput.value, mmStr)
+        }
+        details
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MolalityCalculationDetails())
 
     val result: StateFlow<String> = calculationDetails.map {
@@ -91,6 +236,19 @@ class MolalityViewModel : ViewModel() {
     }
 
     companion object {
+        const val MAX_RECENT_SOLUTES = 6
+        private const val PREFS_NAME = "molality_recent_solutes_prefs"
+        private const val KEY_RECENT_SOLUTES = "recent_solutes_v1"
+
+        val DEFAULT_RECENT_SOLUTES = listOf(
+            RecentSolute(formula = "NaCl", molarMass = "58.44"),
+            RecentSolute(formula = "C6H12O6", molarMass = "180.16"),
+            RecentSolute(formula = "H2SO4", molarMass = "98.08"),
+            RecentSolute(formula = "C12H22O11", molarMass = "342.30"),
+            RecentSolute(formula = "KCl", molarMass = "74.55"),
+            RecentSolute(formula = "CH4N2O", molarMass = "60.06")
+        )
+
         fun calculateMolality(
             solStr: String,
             solUnit: MassUnit,

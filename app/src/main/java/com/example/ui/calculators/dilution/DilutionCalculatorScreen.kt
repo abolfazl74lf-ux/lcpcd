@@ -14,24 +14,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.ui.components.ShareAction
 import com.example.ui.components.SolutionDilutionTheoryContent
-import com.example.ui.dashboard.LocalDashboardViewModel
-import com.example.ui.theme.OutlineColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,10 +52,6 @@ fun DilutionCalculatorScreen(
 
     val isCrossUnit by viewModel.isCrossUnit.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
-
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("solution_dilution")
 
     var showTheorySheet by remember { mutableStateOf(false) }
 
@@ -104,7 +97,7 @@ fun DilutionCalculatorScreen(
     }
 
     val shareText = buildString {
-        appendLine("Dilution (C1V1 = C2V2)")
+        appendLine("Dilution (C₁V₁ = C₂V₂)")
         appendLine()
         if (isCrossUnit && mwInput.isNotBlank()) {
             appendLine("Molecular Weight: $mwInput g/mol")
@@ -120,7 +113,17 @@ fun DilutionCalculatorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Dilution (C1V1 = C2V2)") },
+                title = {
+                    Text(
+                        text = "Dilution Calculator",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -136,13 +139,6 @@ fun DilutionCalculatorScreen(
                     ShareAction(text = shareText)
                     IconButton(onClick = { showTheorySheet = true }) {
                         Icon(Icons.Outlined.Info, contentDescription = "Theory")
-                    }
-                    IconButton(onClick = { dashboardViewModel.toggleFavorite("solution_dilution") }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
                     }
                 }
             )
@@ -378,7 +374,9 @@ private fun InputRow(
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
                 singleLine = true,
-                modifier = Modifier.menuAnchor()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
             )
             ExposedDropdownMenu(
                 expanded = expanded,
@@ -390,7 +388,8 @@ private fun InputRow(
                         onClick = {
                             onUnitSelected(unit)
                             expanded = false
-                        }
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                     )
                 }
             }

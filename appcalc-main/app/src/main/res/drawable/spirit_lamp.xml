@@ -1,0 +1,62 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Flame Outer -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M60,6 C48,22 46,34 52,44 C56,48 64,48 68,44 C74,34 72,22 60,6 Z" />
+    <!-- Flame Middle Yellow -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M60,14 C52,26 50,34 54,42 C57,44 63,44 66,42 C70,34 68,26 60,14 Z" />
+    <!-- Flame Inner Light Core -->
+    <path
+        android:fillColor="#FEF08A"
+        android:pathData="M60,24 C56,32 55,36 57,40 C59,42 61,42 63,40 C65,36 64,32 60,24 Z" />
+    <!-- Metal Collar & Cap -->
+    <path
+        android:fillColor="#94A3B8"
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M48,46 L72,46 L72,62 L48,62 Z" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M44,62 L76,62 L76,68 L44,68 Z" />
+    <!-- Glass Dome Body Background Fill -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M34,68 C34,68 22,76 22,96 L98,96 C98,76 86,68 86,68 Z" />
+    <!-- Amber Liquid Fuel -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M22,96 C22,86 28,78 36,76 L84,76 C92,78 98,86 98,96 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M22,96 C22,88 28,82 36,80 L84,80 C92,82 98,88 98,96 Z" />
+    <!-- Wick / Feed Tube -->
+    <path
+        android:strokeColor="#475569"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M56,66 L56,90 L74,90" />
+    <!-- Base Foot -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M20,96 L100,96 L100,104 L20,104 Z" />
+    <!-- Glass Dome Outer Outline -->
+    <path
+        android:strokeColor="#1E242B"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M44,68 C34,70 22,78 22,96 M98,96 C98,78 86,70 76,68" />
+</vector>

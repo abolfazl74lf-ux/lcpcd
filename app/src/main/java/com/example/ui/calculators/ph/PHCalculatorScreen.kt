@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,6 +24,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.testTag
+import java.util.Locale
 import kotlin.math.pow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -458,7 +461,7 @@ private fun DirectConverterTab(viewModel: PHViewModel, activePH: Double) {
             ) {
                 Text("Live pH Slider (0 – 14):", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    String.format("%.2f", activePH.coerceIn(0.0, 14.0)),
+                    String.format(Locale.US, "%.2f", activePH.coerceIn(0.0, 14.0)),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = BrandBlue
@@ -466,9 +469,9 @@ private fun DirectConverterTab(viewModel: PHViewModel, activePH: Double) {
             }
             Slider(
                 value = activePH.coerceIn(0.0, 14.0).toFloat(),
-                onValueChange = { viewModel.onPHChanged(String.format("%.2f", it)) },
+                onValueChange = { viewModel.onSliderPHChanged(it.toDouble()) },
                 valueRange = 0f..14f,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("ph_slider")
             )
         }
 
@@ -651,6 +654,202 @@ private fun StrongSpeciesTab(viewModel: PHViewModel) {
                                 unitMenuExpanded = false
                             }
                         )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // Embedded Tool: Adjust to Target pH
+        StrongTargetPhAdjusterCard(viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun StrongTargetPhAdjusterCard(viewModel: PHViewModel) {
+    val strongType by viewModel.strongType.collectAsStateWithLifecycle()
+    val targetPh by viewModel.strongTargetPhInput.collectAsStateWithLifecycle()
+    val targetVol by viewModel.strongTargetVolumeInput.collectAsStateWithLifecycle()
+    val stockM by viewModel.strongStockMolarityInput.collectAsStateWithLifecycle()
+    val proticity by viewModel.strongProticity.collectAsStateWithLifecycle()
+
+    val isDark = isSystemInDarkTheme()
+    val greenContainer = if (isDark) Color(0xFF1B4323) else Color(0xFFE8F5E9)
+    val greenContent = if (isDark) Color(0xFFA5D6A7) else Color(0xFF1B5E20)
+    val greenBorder = if (isDark) Color(0xFF2E7D32) else Color(0xFFA5D6A7)
+
+    val result = remember(targetPh, targetVol, stockM, proticity, strongType) {
+        viewModel.calculateStrongTargetAdjustment()
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("strong_target_ph_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = null,
+                    tint = BrandBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Adjust to Target pH",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Calculate volume of strong ${if (strongType == StrongType.ACID) "acid" else "base"} stock needed for target volume",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Inputs: Target pH & Target Volume (mL)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = targetPh,
+                    onValueChange = { viewModel.strongTargetPhInput.value = it },
+                    label = { Text("Target pH") },
+                    placeholder = { Text(if (strongType == StrongType.ACID) "3.00" else "11.00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("strong_target_ph_input")
+                )
+                OutlinedTextField(
+                    value = targetVol,
+                    onValueChange = { viewModel.strongTargetVolumeInput.value = it },
+                    label = { Text("Target Volume (mL)") },
+                    placeholder = { Text("1000") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("strong_target_vol_input")
+                )
+            }
+
+            // Input: Stock Solution Molarity (M)
+            OutlinedTextField(
+                value = stockM,
+                onValueChange = { viewModel.strongStockMolarityInput.value = it },
+                label = { Text("Stock Solution Molarity (M)") },
+                placeholder = { Text("1.0") },
+                supportingText = {
+                    Text(
+                        "Stock strength delivering $proticity ${if (strongType == StrongType.ACID) "H⁺" else "OH⁻"} per formula unit"
+                    )
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("strong_stock_molarity_input")
+            )
+
+            // Result Display
+            if (result != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("strong_adjuster_result_card"),
+                    colors = CardDefaults.cardColors(containerColor = greenContainer),
+                    border = BorderStroke(1.5.dp, greenBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = greenContent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "To reach pH ${String.format(Locale.US, "%.2f", result.targetPh)}:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = greenContent
+                            )
+                        }
+
+                        Text(
+                            text = "Add ${String.format(Locale.US, "%.2f", result.stockVolumeMl)} mL of ${if (result.isAcid) "Stock Acid" else "Stock Base"}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = greenContent,
+                            modifier = Modifier.testTag("strong_adjuster_result_text")
+                        )
+
+                        Text(
+                            text = "Top up with purified water to ${String.format(Locale.US, "%.1f", result.targetVolumeMl)} mL.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = greenContent
+                        )
+
+                        Text(
+                            text = "Water volume: ~${String.format(Locale.US, "%.1f", result.waterVolumeMl)} mL",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = greenContent.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+
+                if (result.warningMessage != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = result.warningMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
                     }
                 }
             }
@@ -911,6 +1110,283 @@ private fun WeakSpeciesTab(viewModel: PHViewModel) {
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // Embedded Tool: Buffer Builder (Target pH)
+        BufferBuilderCard(viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun BufferBuilderCard(viewModel: PHViewModel) {
+    val targetPh by viewModel.bufferTargetPhInput.collectAsStateWithLifecycle()
+    val targetVol by viewModel.bufferTargetVolumeInput.collectAsStateWithLifecycle()
+    val bufferConc by viewModel.bufferConcentrationInput.collectAsStateWithLifecycle()
+    val stockAcid by viewModel.bufferStockAcidMolarityInput.collectAsStateWithLifecycle()
+    val stockBase by viewModel.bufferStockBaseMolarityInput.collectAsStateWithLifecycle()
+    val constantInput by viewModel.constantInput.collectAsStateWithLifecycle()
+    val isUsingPK by viewModel.isUsingPK.collectAsStateWithLifecycle()
+    val weakType by viewModel.weakType.collectAsStateWithLifecycle()
+
+    val isDark = isSystemInDarkTheme()
+    val greenContainer = if (isDark) Color(0xFF1B4323) else Color(0xFFE8F5E9)
+    val greenContent = if (isDark) Color(0xFFA5D6A7) else Color(0xFF1B5E20)
+    val greenBorder = if (isDark) Color(0xFF2E7D32) else Color(0xFFA5D6A7)
+
+    val effectivePKa = remember(constantInput, isUsingPK, weakType) {
+        viewModel.getEffectivePKa()
+    }
+
+    val result = remember(targetPh, targetVol, bufferConc, stockAcid, stockBase, effectivePKa) {
+        viewModel.calculateBufferBuilder()
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("buffer_builder_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AutoFixHigh,
+                    contentDescription = null,
+                    tint = BrandBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Buffer Builder (Target pH)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Henderson-Hasselbalch equation: pH = pKa + log([Base]/[Acid])",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Active pKa chip
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Buffer System pKa:",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.3f", effectivePKa),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandBlue
+                    )
+                }
+            }
+
+            // Inputs: Target pH & Total Target Volume (mL)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = targetPh,
+                    onValueChange = { viewModel.bufferTargetPhInput.value = it },
+                    label = { Text("Target pH") },
+                    placeholder = { Text("5.00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("buffer_target_ph_input")
+                )
+                OutlinedTextField(
+                    value = targetVol,
+                    onValueChange = { viewModel.bufferTargetVolumeInput.value = it },
+                    label = { Text("Total Target Volume (mL)") },
+                    placeholder = { Text("1000") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("buffer_target_volume_input")
+                )
+            }
+
+            // Target Buffer Concentration (M)
+            OutlinedTextField(
+                value = bufferConc,
+                onValueChange = { viewModel.bufferConcentrationInput.value = it },
+                label = { Text("Target Buffer Concentration (M)") },
+                placeholder = { Text("0.1") },
+                supportingText = { Text("Total buffer molarity ([Acid] + [Base])") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("buffer_concentration_input")
+            )
+
+            // Stock Acid (M) & Stock Conjugate Base (M)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = stockAcid,
+                    onValueChange = { viewModel.bufferStockAcidMolarityInput.value = it },
+                    label = { Text("Stock Acid (M)") },
+                    placeholder = { Text("1.0") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("buffer_stock_acid_input")
+                )
+                OutlinedTextField(
+                    value = stockBase,
+                    onValueChange = { viewModel.bufferStockBaseMolarityInput.value = it },
+                    label = { Text("Stock Conjugate Base (M)") },
+                    placeholder = { Text("1.0") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("buffer_stock_base_input")
+                )
+            }
+
+            // Result Display
+            if (result != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("buffer_builder_result_card"),
+                    colors = CardDefaults.cardColors(containerColor = greenContainer),
+                    border = BorderStroke(1.5.dp, greenBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = greenContent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "To reach pH ${String.format(Locale.US, "%.2f", result.targetPh)}:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = greenContent
+                            )
+                        }
+
+                        Text(
+                            text = "Add ${String.format(Locale.US, "%.2f", result.acidVolumeMl)} mL of Stock Acid",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = greenContent,
+                            modifier = Modifier.testTag("buffer_builder_acid_result_text")
+                        )
+
+                        Text(
+                            text = "Add ${String.format(Locale.US, "%.2f", result.baseVolumeMl)} mL of Stock Conjugate Base",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = greenContent,
+                            modifier = Modifier.testTag("buffer_builder_base_result_text")
+                        )
+
+                        Text(
+                            text = "Top up with purified water to ${String.format(Locale.US, "%.1f", result.targetVolumeMl)} mL.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = greenContent
+                        )
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = greenBorder.copy(alpha = 0.5f)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "[Base] / [Acid] Ratio: ${String.format(Locale.US, "%.3f", result.ratioBaseToAcid)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = greenContent
+                            )
+                            Text(
+                                text = "Water to add: ~${String.format(Locale.US, "%.1f", result.waterVolumeMl)} mL",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = greenContent
+                            )
+                        }
+                    }
+                }
+
+                if (result.warningMessage != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = result.warningMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
             }
         }
     }

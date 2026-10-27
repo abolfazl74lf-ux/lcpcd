@@ -8,8 +8,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -21,18 +24,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.calculators.normality.calculateMolarMass
 import com.example.ui.components.MolalityTheoryContent
 import com.example.ui.components.ShareAction
-import com.example.ui.dashboard.LocalDashboardViewModel
-import com.example.ui.theme.OutlineColor
 import java.util.Locale
 
 private val PrimaryTeal = Color(0xFF0D9488)
@@ -44,9 +50,14 @@ fun MolalityCalculatorScreen(
     viewModel: MolalityViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+
+    val chemicalFormulaInput by viewModel.chemicalFormulaInput.collectAsStateWithLifecycle()
     val soluteMassInput by viewModel.soluteMassInput.collectAsStateWithLifecycle()
     val soluteMassUnit by viewModel.soluteMassUnit.collectAsStateWithLifecycle()
     val molarMassInput by viewModel.molarMassInput.collectAsStateWithLifecycle()
+    val recentSolutes by viewModel.recentSolutes.collectAsStateWithLifecycle()
 
     val solventMode by viewModel.solventMode.collectAsStateWithLifecycle()
     val solventMassInput by viewModel.solventMassInput.collectAsStateWithLifecycle()
@@ -59,9 +70,17 @@ fun MolalityCalculatorScreen(
     val details by viewModel.calculationDetails.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
 
-    val dashboardViewModel = LocalDashboardViewModel.current
-    val favorites by dashboardViewModel.favorites.collectAsStateWithLifecycle()
-    val isFavorite = favorites.contains("molality")
+    LaunchedEffect(Unit) {
+        viewModel.loadRecentSolutes(context)
+    }
+
+    LaunchedEffect(recentSolutes) {
+        viewModel.saveRecentSolutes(context, recentSolutes)
+    }
+
+    val parsedFormulaMw = remember(chemicalFormulaInput) {
+        if (chemicalFormulaInput.isNotBlank()) calculateMolarMass(chemicalFormulaInput) else null
+    }
 
     var showTheorySheet by remember { mutableStateOf(false) }
 
@@ -75,18 +94,14 @@ fun MolalityCalculatorScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = "Molality Calculator (m)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Moles of Solute / Kilogram of Solvent",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Molality Calculator",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1
+                    )
                 },
                 navigationIcon = {
                     IconButton(
@@ -97,15 +112,27 @@ fun MolalityCalculatorScreen(
                     }
                 },
                 actions = {
+                    val compoundLine = if (chemicalFormulaInput.isNotBlank()) {
+                        if (molarMassInput.isNotBlank()) {
+                            "Compound: ${chemicalFormulaInput.trim()} (Mw: $molarMassInput g/mol)"
+                        } else {
+                            "Compound: ${chemicalFormulaInput.trim()}"
+                        }
+                    } else {
+                        "Compound: Unspecified" + (if (molarMassInput.isNotBlank()) " (Mw: $molarMassInput g/mol)" else "")
+                    }
+
                     val shareText = if (solventMode == SolventInputMode.Mass) {
-                        "Molality Calculator (m)\n\n" +
+                        "Molality Calculator (m)\n" +
+                                "$compoundLine\n\n" +
                                 "Solute Mass: $soluteMassInput ${soluteMassUnit.label}\n" +
                                 "Molar Mass: $molarMassInput g/mol\n" +
                                 "Solvent Mass: $solventMassInput ${solventMassUnit.label}\n\n" +
                                 "Molality: $result"
                     } else {
                         val solventMassStr = details.solventMassKg?.let { String.format(Locale.US, "%.4f kg", it) } ?: ""
-                        "Molality Calculator (m)\n\n" +
+                        "Molality Calculator (m)\n" +
+                                "$compoundLine\n\n" +
                                 "Solute Mass: $soluteMassInput ${soluteMassUnit.label}\n" +
                                 "Molar Mass: $molarMassInput g/mol\n" +
                                 "Solvent Volume: $solventVolumeInput ${solventVolumeUnit.label} (Density: $solventDensityInput g/mL)\n" +
@@ -122,14 +149,10 @@ fun MolalityCalculatorScreen(
                     }
 
                     IconButton(
-                        onClick = { dashboardViewModel.toggleFavorite("molality") },
-                        modifier = Modifier.testTag("molality_favorite_button")
+                        onClick = { viewModel.resetAll() },
+                        modifier = Modifier.testTag("molality_reset_button")
                     ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFC107) else OutlineColor
-                        )
+                        Icon(Icons.Default.Refresh, contentDescription = "Reset")
                     }
                 }
             )
@@ -179,6 +202,66 @@ fun MolalityCalculatorScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
+                        // Chemical Formula Input at the top of Solute Properties
+                        OutlinedTextField(
+                            value = chemicalFormulaInput,
+                            onValueChange = { viewModel.onChemicalFormulaChanged(it) },
+                            label = { Text("Chemical Formula (e.g., NaCl, C6H12O6)") },
+                            placeholder = { Text("Type formula to auto-calculate Molar Mass") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Science,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            trailingIcon = {
+                                if (chemicalFormulaInput.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.onChemicalFormulaChanged("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear Formula")
+                                    }
+                                }
+                            },
+                            supportingText = {
+                                when {
+                                    chemicalFormulaInput.isBlank() -> {
+                                        Text("Auto-calculates Molar Mass of Solute in real-time")
+                                    }
+                                    parsedFormulaMw != null -> {
+                                        Text(
+                                            text = "Auto-calculated Mw = ${String.format(Locale.US, "%.3f", parsedFormulaMw).trimEnd('0').trimEnd('.')} g/mol",
+                                            color = PrimaryTeal,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    else -> {
+                                        Text("Custom solute name (enter Molar Mass manually below)")
+                                    }
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = {
+                                    viewModel.commitCurrentFormulaToRecent()
+                                    focusManager.moveFocus(FocusDirection.Down)
+                                },
+                                onDone = {
+                                    viewModel.commitCurrentFormulaToRecent()
+                                    focusManager.clearFocus()
+                                }
+                            ),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("solute_formula_input")
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
                         // Solute Mass Input Row with expanded units
                         MassInputRow(
                             label = "Mass of Solute",
@@ -205,34 +288,31 @@ fun MolalityCalculatorScreen(
                                 .testTag("solute_molar_mass_input")
                         )
 
-                        // Quick Solute Presets
+                        // Dynamic Recent Solutes / History Bar
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Common Solutes (Molar Mass):",
+                            text = "Recent Solutes:",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        Row(
+                        LazyRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .testTag("recent_solutes_lazy_row"),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val solutes = listOf(
-                                "NaCl" to "58.44",
-                                "Glucose" to "180.16",
-                                "Sucrose" to "342.30",
-                                "KCl" to "74.55",
-                                "Urea" to "60.06",
-                                "CaCl2" to "110.98",
-                                "CuSO4" to "159.61"
-                            )
-                            solutes.forEach { (name, mw) ->
+                            items(
+                                items = recentSolutes,
+                                key = { it.formula }
+                            ) { solute ->
                                 AssistChip(
-                                    onClick = { viewModel.molarMassInput.value = mw },
-                                    label = { Text("$name ($mw)") }
+                                    onClick = {
+                                        viewModel.onSelectRecentSolute(solute)
+                                    },
+                                    label = { Text(solute.displayLabel) },
+                                    modifier = Modifier.testTag("recent_solute_${solute.formula}")
                                 )
                             }
                         }
@@ -489,6 +569,29 @@ fun MolalityCalculatorScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Solute Compound / Molar Mass:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (chemicalFormulaInput.isNotBlank()) {
+                                            "${chemicalFormulaInput.trim()} ($molarMassInput g/mol)"
+                                        } else {
+                                            "$molarMassInput g/mol"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(4.dp))
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

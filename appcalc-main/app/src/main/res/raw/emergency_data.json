@@ -1,0 +1,312 @@
+{
+  "categories": [
+    {
+      "id": "CHEM",
+      "title": "Chemical Exposure",
+      "iconName": "Science",
+      "description": "Acids, Bases, Solvents, HF"
+    },
+    {
+      "id": "BURN",
+      "title": "Thermal Burns",
+      "iconName": "LocalFireDepartment",
+      "description": "Flames, Hot Glass, Cryogenics"
+    },
+    {
+      "id": "GAS",
+      "title": "Gas Inhalation",
+      "iconName": "Air",
+      "description": "Fumes, Vapors, Asphyxiants"
+    },
+    {
+      "id": "CUT",
+      "title": "Cuts & Punctures",
+      "iconName": "Healing",
+      "description": "Glass Cuts, Bleeding"
+    },
+    {
+      "id": "ELEC",
+      "title": "Electric Shock",
+      "iconName": "Bolt",
+      "description": "High/Low Voltage"
+    },
+    {
+      "id": "BIO",
+      "title": "Biological Hazard",
+      "iconName": "Warning",
+      "description": "Spills, Needlesticks, Exposures"
+    },
+    {
+      "id": "GEN",
+      "title": "General Medical",
+      "iconName": "MedicalServices",
+      "description": "Seizures, Fainting, Fire"
+    }
+  ],
+  "items": [
+    {
+      "id": "chem_hf_skin",
+      "categoryId": "CHEM",
+      "title": "Hydrofluoric Acid (HF) on Skin",
+      "subtitle": "Extreme Danger - Deep Tissue Necrosis",
+      "targetArea": "Skin",
+      "urgency": "CRITICAL",
+      "specialWarning": "⚠️ USE CALCIUM GLUCONATE FOR HF - DO NOT DELAY. HF can penetrate skin and cause fatal systemic toxicity.",
+      "immediateSteps": [
+        "IMMEDIATELY wash the area with copious amounts of water.",
+        "While washing, remove all contaminated clothing and jewelry.",
+        "After 5 minutes of washing, start applying 2.5% Calcium Gluconate gel.",
+        "Massage the gel continuously into the affected area.",
+        "Call Emergency Services (115) immediately."
+      ],
+      "forbiddenActions": [
+        "Do NOT wait for pain to start before treating (HF burns may initially be painless).",
+        "Do NOT stop applying Calcium Gluconate until medical help arrives.",
+        "Do NOT use standard burn creams."
+      ],
+      "washTimerMinutes": 5,
+      "antidoteInfo": "Calcium Gluconate 2.5% Gel"
+    },
+    {
+      "id": "chem_phenol_skin",
+      "categoryId": "CHEM",
+      "title": "Phenol on Skin",
+      "subtitle": "Rapid Absorption & Toxicity",
+      "targetArea": "Skin",
+      "urgency": "CRITICAL",
+      "specialWarning": "Phenol is a local anesthetic and systemic toxin. You may not feel the burn immediately.",
+      "immediateSteps": [
+        "IMMEDIATELY rinse with copious amounts of water.",
+        "Remove contaminated clothing under the safety shower.",
+        "If available, swab the area repeatedly with Polyethylene Glycol (PEG 400) or 70% Isopropanol for 10-15 minutes.",
+        "Seek medical attention immediately."
+      ],
+      "forbiddenActions": [
+        "Do NOT reuse contaminated clothing.",
+        "Do NOT ignore small exposures, as phenol rapidly penetrates skin."
+      ],
+      "washTimerMinutes": 15,
+      "antidoteInfo": "PEG 400 / 70% Isopropanol"
+    },
+    {
+      "id": "chem_acid_eye",
+      "categoryId": "CHEM",
+      "title": "Acid or Base in Eyes",
+      "subtitle": "Sulfuric, Nitric, NaOH, etc.",
+      "targetArea": "Eyes",
+      "urgency": "CRITICAL",
+      "specialWarning": "Alkali (Base) burns are often more severe than acid burns. Wash immediately.",
+      "immediateSteps": [
+        "Rinse the eye(s) IMMEDIATELY at the nearest eyewash station.",
+        "Hold the eyelids forcibly open to ensure water reaches the entire eye.",
+        "Roll the eyes in all directions while washing.",
+        "Continue washing for at least 15-20 minutes.",
+        "Remove contact lenses if present and easy to do so."
+      ],
+      "forbiddenActions": [
+        "Do NOT neutralize the acid with a base, or vice versa.",
+        "Do NOT rub the eye.",
+        "Do NOT apply any drops, ointments, or bandages."
+      ],
+      "washTimerMinutes": 15,
+      "antidoteInfo": null
+    },
+    {
+      "id": "chem_ingest_corrosive",
+      "categoryId": "CHEM",
+      "title": "Ingestion of Corrosive",
+      "subtitle": "Acids or Alkalis Swallowed",
+      "targetArea": "Ingestion",
+      "urgency": "CRITICAL",
+      "specialWarning": "Risk of esophageal perforation. Do not induce vomiting.",
+      "immediateSteps": [
+        "Call Emergency Services (115) immediately.",
+        "If the person is fully conscious and able to swallow, give 1-2 cups of water or milk to dilute.",
+        "Keep the person calm and resting."
+      ],
+      "forbiddenActions": [
+        "Do NOT induce vomiting (will cause further damage on the way up).",
+        "Do NOT give carbonated beverages.",
+        "Do NOT attempt to neutralize the chemical.",
+        "Do NOT give anything by mouth if the person is unconscious or having seizures."
+      ],
+      "washTimerMinutes": null,
+      "antidoteInfo": null
+    },
+    {
+      "id": "burn_thermal",
+      "categoryId": "BURN",
+      "title": "Thermal Burns",
+      "subtitle": "Direct flame or hot equipment",
+      "targetArea": "Skin",
+      "urgency": "HIGH",
+      "specialWarning": null,
+      "immediateSteps": [
+        "Cool the burn IMMEDIATELY with cool (not freezing) running water for 10-15 minutes.",
+        "Remove constricting items (rings, watches) from the burned area before swelling starts.",
+        "Cover the burn loosely with a sterile, non-stick dressing or clean cloth.",
+        "Seek medical attention for severe burns, burns on the face/hands, or if blisters form."
+      ],
+      "forbiddenActions": [
+        "Do NOT apply ice directly to the burn (can cause frostbite/further damage).",
+        "Do NOT apply butter, oil, grease, or ointments.",
+        "Do NOT pop blisters.",
+        "Do NOT remove clothing that is stuck to the burn."
+      ],
+      "washTimerMinutes": 15,
+      "antidoteInfo": null
+    },
+    {
+      "id": "burn_cryo",
+      "categoryId": "BURN",
+      "title": "Cryogenic Liquid / Frostbite",
+      "subtitle": "Liquid Nitrogen (LN2), Dry Ice",
+      "targetArea": "Skin",
+      "urgency": "HIGH",
+      "specialWarning": "Tissue damage is similar to a thermal burn. Never rub frozen tissue.",
+      "immediateSteps": [
+        "Move victim to a warm area.",
+        "Remove any restrictive clothing or jewelry that may impair circulation.",
+        "Thaw the affected area rapidly in warm water (104-108°F / 40-42°C).",
+        "Seek medical attention immediately."
+      ],
+      "forbiddenActions": [
+        "Do NOT use dry heat (like a hair dryer or heating pad).",
+        "Do NOT rub or massage the affected area.",
+        "Do NOT pop blisters."
+      ],
+      "washTimerMinutes": 15,
+      "antidoteInfo": "Warm Water (104-108°F)"
+    },
+    {
+      "id": "cut_arterial",
+      "categoryId": "CUT",
+      "title": "Severe Bleeding / Arterial Cut",
+      "subtitle": "Spurting blood or deep lacerations",
+      "targetArea": "General",
+      "urgency": "CRITICAL",
+      "specialWarning": "Rapid blood loss can be fatal. Act immediately.",
+      "immediateSteps": [
+        "Apply FIRM, DIRECT PRESSURE over the wound with a clean cloth or sterile dressing.",
+        "Maintain continuous pressure. Do not lift the dressing to check the wound.",
+        "If blood soaks through, add more dressings on top; do not remove the original.",
+        "Elevate the injured area above the level of the heart if possible.",
+        "Call Emergency Services (115) immediately."
+      ],
+      "forbiddenActions": [
+        "Do NOT remove embedded objects (like glass); apply pressure around them.",
+        "Do NOT use a tourniquet unless bleeding cannot be controlled by direct pressure and you are trained.",
+        "Do NOT wash a severely bleeding wound."
+      ],
+      "washTimerMinutes": null,
+      "antidoteInfo": null
+    },
+    {
+      "id": "elec_shock",
+      "categoryId": "ELEC",
+      "title": "Electric Shock",
+      "subtitle": "Contact with live equipment",
+      "targetArea": "General",
+      "urgency": "CRITICAL",
+      "specialWarning": "⚠️ Ensure YOUR safety first. Do not touch the victim if they are still in contact with the current.",
+      "immediateSteps": [
+        "Turn off the power source immediately (unplug or flip circuit breaker).",
+        "If power cannot be turned off, use a dry, non-conducting object (wooden broom, plastic) to push the person away from the source.",
+        "Once safe, check for breathing and a pulse.",
+        "If no pulse/breathing, begin CPR immediately.",
+        "Call Emergency Services (115)."
+      ],
+      "forbiddenActions": [
+        "Do NOT touch the victim with your bare hands while they are electrified.",
+        "Do NOT use anything wet or made of metal to move the victim.",
+        "Do NOT move the victim unless there is immediate danger (like fire)."
+      ],
+      "washTimerMinutes": null,
+      "antidoteInfo": null
+    },
+    {
+      "id": "gas_toxic",
+      "categoryId": "GAS",
+      "title": "Toxic Gas or Vapor Inhalation",
+      "subtitle": "H2S, Chlorine, Carbon Monoxide",
+      "targetArea": "Respiratory",
+      "urgency": "CRITICAL",
+      "specialWarning": "⚠️ Do not become a secondary victim. Only attempt rescue if equipped with proper respiratory protection (e.g., SCBA) or if the area is safely ventilated.",
+      "immediateSteps": [
+        "Evacuate the area immediately and sound the fire alarm.",
+        "Move the victim to fresh air if it is safe to do so.",
+        "Call Emergency Services (115) immediately.",
+        "If the victim is not breathing, perform CPR (avoid mouth-to-mouth if toxins are on victim's face or lungs)."
+      ],
+      "forbiddenActions": [
+        "Do NOT enter a confined space or high-concentration area without proper respiratory equipment."
+      ],
+      "washTimerMinutes": null,
+      "antidoteInfo": "Oxygen (Administered by medics)"
+    },
+    {
+      "id": "bio_needlestick",
+      "categoryId": "BIO",
+      "title": "Biological Sharps Injury",
+      "subtitle": "Needlestick or Cut with Biohazard",
+      "targetArea": "Skin",
+      "urgency": "HIGH",
+      "specialWarning": "Prompt treatment can significantly reduce the risk of bloodborne pathogen transmission.",
+      "immediateSteps": [
+        "Immediately wash the wound with soap and water.",
+        "Allow the wound to bleed freely; do not squeeze or rub the wound.",
+        "Notify the lab supervisor and Occupational Health immediately.",
+        "Seek medical evaluation for potential Post-Exposure Prophylaxis (PEP)."
+      ],
+      "forbiddenActions": [
+        "Do NOT apply bleach, alcohol, or other harsh chemicals directly into the wound.",
+        "Do NOT suck the wound."
+      ],
+      "washTimerMinutes": 15,
+      "antidoteInfo": "Post-Exposure Prophylaxis (PEP)"
+    },
+    {
+      "id": "fire_clothing",
+      "categoryId": "GEN",
+      "title": "Clothing on Fire",
+      "subtitle": "Flame exposure",
+      "targetArea": "General",
+      "urgency": "CRITICAL",
+      "specialWarning": "Running will fan the flames. Stop immediately.",
+      "immediateSteps": [
+        "STOP, DROP, and ROLL to extinguish the flames.",
+        "If a safety shower is immediately adjacent, use it.",
+        "Alternatively, use a fire blanket to smother the flames.",
+        "Once extinguished, treat as a thermal burn and call emergency services."
+      ],
+      "forbiddenActions": [
+        "Do NOT run.",
+        "Do NOT use a standard fire extinguisher directly on a person's face."
+      ],
+      "washTimerMinutes": null,
+      "antidoteInfo": null
+    },
+    {
+      "id": "medical_seizure",
+      "categoryId": "GEN",
+      "title": "Seizure in the Lab",
+      "subtitle": "Convulsions, loss of consciousness",
+      "targetArea": "General",
+      "urgency": "HIGH",
+      "specialWarning": "Protect the person from lab hazards (glassware, chemicals) during the seizure.",
+      "immediateSteps": [
+        "Clear the area of hard or sharp objects, chemicals, and equipment.",
+        "Ease the person to the floor and place something soft under their head.",
+        "Turn the person gently onto one side (recovery position) to keep the airway clear.",
+        "Time the seizure. Call 115 if it lasts longer than 5 minutes."
+      ],
+      "forbiddenActions": [
+        "Do NOT try to hold the person down or stop their movements.",
+        "Do NOT put anything in the person's mouth.",
+        "Do NOT offer water or food until they are fully alert."
+      ],
+      "washTimerMinutes": null,
+      "antidoteInfo": null
+    }
+  ]
+}
